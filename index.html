@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CNB Labs</title>
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CNB Labs">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<style>
+.lab{--ink:#111;--mute:#6b6b6b;--line:#e6e6e6;--soft:#f6f6f6;--ok:#1d7a3a;--bad:#c4302b;--warn:#a86400;--gold:#111;
+ font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;color:var(--ink);background:#fff;display:flex;flex-direction:column;gap:28px;max-width:1080px;margin:0 auto;padding:0 0 40px}
+.lab *{box-sizing:border-box}
+.lab-top{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding:18px 0 16px}
+.lab-logo{display:flex;flex-direction:column;line-height:1}
+.lab-title{font-weight:800;font-size:30px;letter-spacing:-.01em;margin:0}
+.lab-title i{font-style:normal}
+.lab-logo small{font-size:10px;font-weight:700;letter-spacing:.22em;color:var(--mute);margin-top:4px}
+.lab-sub{margin:0;color:var(--mute);font-size:14px;line-height:1.5;max-width:46ch;text-align:right}
+.lab-bar{position:sticky;top:0;z-index:3;background:#fff;padding:0}
+.lab-tabs{display:flex;gap:0;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.lab-tabs::-webkit-scrollbar{display:none}
+.lab-tabs button{font:inherit;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;border:0;background:transparent;color:var(--mute);padding:14px 16px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.lab-tabs button.on{color:var(--ink);border-bottom-color:var(--ink)}
+.lab-pane{display:flex;flex-direction:column;gap:28px}
+.lab-card{background:#fff;border:1px solid var(--line);border-radius:0;padding:22px;min-width:0}
+.lab h2{font-size:20px;font-weight:800;letter-spacing:-.01em;margin:0 0 6px}
+.lab h3{font-size:15px;font-weight:700;margin:0}
+.lab-hint{font-size:14px;color:var(--mute);margin:0 0 16px;line-height:1.5}
+.lab-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px}
+.lab-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px}
+.lab-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
+.lab-hero{border:1px solid var(--ink)}
+.lab-k-label{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);margin:0 0 10px}
+.lab-k-val{font-weight:800;font-size:34px;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.02em}
+.lab-k-sub{font-size:13px;color:var(--mute);margin-top:8px;line-height:1.45}
+.lab-meter{position:relative;height:8px;background:var(--soft);margin-top:16px}
+.lab-meter-fill{position:absolute;left:0;top:0;bottom:0}
+.lab-meter-goal{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--ink)}
+.lab-meter-lbl{display:flex;justify-content:space-between;font-size:11px;color:var(--mute);margin-top:8px}
+.lab-good{color:var(--ok)} .lab-bad{color:var(--bad)} .lab-wait{color:var(--warn)}
+.lab-chip{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;padding:4px 8px;border:1px solid var(--line);color:var(--mute);white-space:nowrap;background:#fff}
+.lab-chip.who-Noah,.lab-chip.who-Cesar,.lab-chip.who-Lært{border-color:var(--ink);color:var(--ink)}
+.lab-badge{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;padding:4px 8px;white-space:nowrap;border:1px solid currentColor}
+.b-Bra,.b-Vinner,.b-Sterk,.b-Skaler{color:var(--ok)}
+.b-Greit,.b-Ok,.b-Middels,.b-Følg,.b-Usikker{color:var(--warn)}
+.b-Dårlig,.b-Stopp,.b-Svak,.b-Feil,.b-Fiks{color:var(--bad)}
+.b-For,.b-Test{color:var(--mute)}
+.lab-brief-col{display:flex;flex-direction:column;gap:14px}
+.lab-brief-item{border-left:2px solid var(--ink);padding:0 0 0 12px}
+.lab-brief-item b{display:block;font-size:14px;font-weight:700;margin-bottom:4px}
+.lab-brief-item span{font-size:14px;line-height:1.5;color:#333}
+.lab-idea{display:flex;flex-direction:column;gap:10px}
+.lab-idea .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.lab-idea .nr{font-weight:800;font-size:22px;line-height:1}
+.lab-idea dl{margin:0;display:grid;gap:8px}
+.lab-idea dt{font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--mute)}
+.lab-idea dd{margin:0;font-size:14px;line-height:1.5}
+.lab-idea .src{font-size:12px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px;margin-top:auto}
+.lab a{color:inherit}
+.lab-chart{position:relative;min-height:220px}
+.lab-chart svg{display:block;width:100%}
+.lab-chart .tick text{fill:#888;font-size:11px}
+.lab-chart .tick line{stroke:#eee}
+.lab-tip{position:absolute;pointer-events:none;background:#fff;border:1px solid var(--ink);padding:8px 10px;font-size:12px;line-height:1.5;white-space:nowrap;z-index:2}
+.lab-tip .t{color:var(--mute)}
+.lab-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--mute);margin-bottom:10px}
+.lab-legend i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:3px}
+.lab-seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--ink);gap:0}
+.lab-seg button{font:inherit;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;border:0;border-right:1px solid var(--ink);background:#fff;color:var(--ink);padding:9px 12px;cursor:pointer;white-space:nowrap}
+.lab-seg button:last-child{border-right:0}
+.lab-seg button.on{background:var(--ink);color:#fff}
+.lab-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.lab-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.lab-chips button{font:inherit;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:7px 10px;border:1px solid var(--line);background:#fff;color:var(--mute);cursor:pointer}
+.lab-chips button.on{border-color:var(--ink);color:#fff;background:var(--ink)}
+.lab-list{display:flex;flex-direction:column}
+.lab-vid{display:grid;grid-template-columns:64px 1fr auto;gap:12px;align-items:center;padding:12px 4px;border:0;border-bottom:1px solid var(--line);background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;width:100%}
+.lab-vid:hover{background:var(--soft)}
+.lab-vid.on{background:var(--soft);box-shadow:inset 2px 0 0 var(--ink)}
+.lab-vid .txt{min-width:0}
+.lab-vid .cap{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lab-vid .meta{font-size:12px;color:var(--mute);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lab-vid .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lab-vid .v b{display:block;font-size:15px;font-weight:700}
+.lab-vid .v span{font-size:12px}
+.lab-more{font:inherit;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;margin-top:12px;padding:14px;border:0;background:var(--ink);color:#fff;cursor:pointer;width:100%}
+.lab-detail{display:flex;flex-direction:column;gap:16px}
+.lab-detail .cap{font-size:18px;font-weight:700;line-height:1.35}
+.lab-dna{display:flex;flex-wrap:wrap;gap:6px}
+.lab-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:0;border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.lab-stat{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px}
+.lab-stat .l{font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.lab-stat .n{font-weight:800;font-size:20px;font-variant-numeric:tabular-nums;line-height:1.2;margin-top:4px}
+.lab-pm{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
+.lab-pm ul{margin:8px 0 0;padding-left:18px;font-size:14px;line-height:1.5}
+.lab-pm li{margin-bottom:4px}
+.lab-vri{border:1px solid var(--ink);padding:14px;font-size:14px;line-height:1.5}
+.lab-vri b{font-weight:700}
+.lab-row{display:grid;grid-template-columns:minmax(130px,1.3fr) 2fr repeat(3,auto);gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+.lab-row:last-child{border-bottom:0}
+.lab-row .sub{font-size:12px;color:var(--mute)}
+.lab-row .num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-size:13px}
+.lab-track{height:8px;background:var(--soft);overflow:hidden}
+.lab-fill{height:100%;background:var(--ink)}
+.lab-rule{display:flex;flex-direction:column;gap:12px}
+.lab-rule .head{display:flex;gap:14px;align-items:flex-start}
+.lab-rule .nr{font-weight:800;font-size:26px;line-height:1;min-width:26px}
+.lab-rule p{margin:4px 0 0;font-size:14px;line-height:1.5;color:#333}
+.lab-vs{display:grid;grid-template-columns:auto 1fr auto;gap:8px 10px;align-items:center;font-size:13px}
+.lab-vs .lb{color:var(--mute);max-width:170px}
+.lab-vs .num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;font-weight:700}
+.lab-rule .foot{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lab-x{font-weight:800;font-size:18px}
+.lab-camp{display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.lab-camp:last-child{border-bottom:0}
+.lab-camp .name{font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lab-camp .why{font-size:13px;color:#333;grid-column:1/-1;line-height:1.5}
+.lab-camp .nums{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.lab-camp .nums b{color:var(--ink);font-weight:700}
+.lab-note{font-size:14px;line-height:1.55;margin:0}
+.lab-err{color:var(--bad);font-size:14px}
+.lab details{font-size:13px;color:var(--mute);line-height:1.5;border-top:1px solid var(--line);padding-top:14px}
+.lab details summary{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--ink);cursor:pointer}
+.lab details p{margin:8px 0}
+.lab-dates{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:10px}
+.lab-dates label{display:flex;flex-direction:column;gap:4px;font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.lab-dates input{font:inherit;font-size:14px;padding:9px 10px;border:1px solid var(--line);border-radius:0;background:#fff;color:var(--ink)}
+.lab-table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.lab-table th{font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);text-align:right;padding:8px 6px;border-bottom:1px solid var(--ink)}
+.lab-table th:first-child,.lab-table td:first-child{text-align:left}
+.lab-table td{padding:10px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.lab-table tr.top td{font-weight:700}
+.lab-scroll{overflow-x:auto}
+@media (max-width:640px){
+ .lab-title{font-size:26px}.lab-k-val{font-size:28px}.lab-card{padding:16px}
+ .lab-sub{display:none}
+ .lab-tabs button{padding:13px 11px;font-size:11px}
+ .lab-row{grid-template-columns:1fr auto auto}.lab-row .lab-track,.lab-row .hide-m{display:none}
+ .lab-vid{grid-template-columns:52px 1fr auto;gap:10px}
+ .lab-vs .lb{max-width:120px}
+ .lab-table .hide-m{display:none}
+}
+
+html,body{margin:0;background:#fff}
+body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));-webkit-text-size-adjust:100%}
+.gate{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;color:#111;max-width:400px;margin:12vh auto 0;display:flex;flex-direction:column;gap:14px}
+.gate h1{font-size:30px;font-weight:800;margin:0 0 4px;letter-spacing:-.01em}
+.gate p{margin:0;color:#6b6b6b;font-size:15px;line-height:1.5}
+.gate label{font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin-top:10px}
+.gate input{font:inherit;font-size:16px;padding:14px;border:1px solid #ddd;border-radius:0;outline:none}
+.gate input:focus{border-color:#111}
+.gate button{font:inherit;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;padding:16px;border:0;background:#111;color:#fff;cursor:pointer}
+.gate .msg{font-size:14px;color:#111;border-left:2px solid #111;padding-left:10px}
+.gate .err{border-color:#c4302b;color:#c4302b}
+.lab-out{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;background:none;border:1px solid #e6e6e6;padding:8px 10px;cursor:pointer;color:#6b6b6b}
+.lab-stamp{font-size:12px;color:#6b6b6b}
+</style>
+
+</head>
+<body>
+<div class="gate" id="gate" hidden></div>
+<div id="app" hidden>
+<div class="lab">
+  <header class="lab-top" id="topp">
+    <div class="lab-logo"><h1 class="lab-title">CNB</h1><small>LAB</small></div>
+    <div style="display:flex;align-items:center;gap:12px"><span class="lab-stamp" id="stamp"></span><button class="lab-out" id="logout" type="button">Logg ut</button></div>
+  </header>
+
+  <div class="lab-bar">
+    <nav class="lab-tabs" id="faner" aria-label="Faner">
+      <button type="button" data-tab="idag">I dag</button>
+      <button type="button" data-tab="salg">Salg</button>
+      <button type="button" data-tab="videoer">Videoer</button>
+      <button type="button" data-tab="regler">Regelbok</button>
+      <button type="button" data-tab="annonser">Annonser</button>
+    </nav>
+  </div>
+
+  <!-- I DAG -->
+  <section class="lab-pane" id="idag" data-fane="idag">
+    <div class="lab-card lab-hero" id="sist-dag">
+      <p class="lab-k-label" data-draw="sd-label">—</p>
+      <div class="lab-grid">
+        <div><div class="lab-k-val" data-draw="sd-kr" data-source="siste_dag" data-field="kr" data-row="0">—</div><div class="lab-k-sub">solgt</div></div>
+        <div><div class="lab-k-val" data-draw="sd-ordre" data-source="siste_dag" data-field="ordre" data-row="0">—</div><div class="lab-k-sub">ordre</div></div>
+        <div><div class="lab-k-val" data-draw="sd-h" data-source="siste_dag" data-field="hettegensere" data-row="0">—</div><div class="lab-k-sub">hettegensere</div></div>
+        <div><div class="lab-k-val" data-draw="sd-j" data-source="siste_dag" data-field="jeans" data-row="0">—</div><div class="lab-k-sub">jeans</div></div>
+        <div><div class="lab-k-val" data-draw="sd-igjen" data-source="siste_dag" data-field="igjen" data-row="0">—</div><div class="lab-k-sub">igjen etter alt</div></div>
+      </div>
+      <p class="lab-k-sub" data-draw="sd-kilder">—</p>
+    </div>
+    <div class="lab-two">
+      <div class="lab-card lab-hero" id="startkraft">
+        <p class="lab-k-label">Startkraft · siste 14 videoer</p>
+        <div class="lab-k-val"><span data-draw="p-hold" data-source="puls" data-field="hold2_siste" data-row="0">—</span> <span style="font-size:15px;font-weight:400;letter-spacing:0;color:var(--mute)">ser fortsatt etter 2 sek</span></div>
+        <div class="lab-meter" data-draw="p-meter" data-source="puls"></div>
+        <div class="lab-meter-lbl"><span>0 %</span><span>Mål: vinnerne holder <span data-draw="p-mal" data-source="puls" data-field="hold2_vinnere" data-row="0">—</span></span><span>100 %</span></div>
+        <p class="lab-k-sub" data-draw="p-tekst">—</p>
+      </div>
+      <div class="lab-grid">
+        <div class="lab-card" id="k-views">
+          <p class="lab-k-label">Vanlig video nå</p>
+          <div class="lab-k-val" data-draw="p-views" data-source="puls" data-field="views_siste" data-row="0">—</div>
+          <div class="lab-k-sub">views (midten av siste 14)</div>
+        </div>
+        <div class="lab-card" id="k-sterk">
+          <p class="lab-k-label">Videoer med sterk start</p>
+          <div class="lab-k-val" data-draw="p-sterk" data-source="puls" data-field="sterk_pct_siste" data-row="0">—</div>
+          <div class="lab-k-sub">av siste 14 holdt 60 %+ etter 2 sek</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lab-card" id="brief">
+      <h2>Dagens brief</h2>
+      <p class="lab-hint">Hva Noah og Cesar bør gjøre i dag, basert på alle videoene og annonsene.</p>
+      <div class="lab-three" data-draw="brief" data-source="brief"></div>
+    </div>
+
+    <div id="ideer">
+      <h2>Neste videoer å teste</h2>
+      <p class="lab-hint">Bygget på det som allerede har funket, med en liten vri.</p>
+      <div class="lab-three" data-draw="ideer" data-source="ideer"></div>
+    </div>
+
+    <div class="lab-card" id="trend">
+      <h2>Startkraft per uke</h2>
+      <p class="lab-hint">Hvor mange som fortsatt ser etter 2 sekunder (midten av ukens videoer). Over den stiplede linja (60 %) får videoene views.</p>
+      <div class="lab-chart" data-draw="graf-uker" data-source="uker"></div>
+    </div>
+  </section>
+
+  <!-- SALG -->
+  <section class="lab-pane" id="salg" data-fane="salg" hidden>
+    <div>
+      <h2>Salg</h2>
+      <p class="lab-hint">Velg periode. Alt under viser bare den perioden.</p>
+      <div class="lab-seg" id="salgperiode" role="group" aria-label="Periode">
+        <button type="button" data-sp="7">7 dager</button>
+        <button type="button" data-sp="30">30 dager</button>
+        <button type="button" data-sp="mnd">Denne måneden</button>
+        <button type="button" data-sp="alt">Alt</button>
+        <button type="button" data-sp="egen">Velg datoer</button>
+      </div>
+      <div data-draw="salg-datoer"></div>
+    </div>
+    <div class="lab-grid">
+      <div class="lab-card"><p class="lab-k-label">Solgt</p><div class="lab-k-val" data-draw="ss-kr" data-source="salg_sum" data-field="kr" data-row="0">—</div><div class="lab-k-sub" data-draw="ss-periode">—</div></div>
+      <div class="lab-card"><p class="lab-k-label">Ordre</p><div class="lab-k-val" data-draw="ss-ordre" data-source="salg_sum" data-field="ordre" data-row="0">—</div><div class="lab-k-sub">Snitt <span data-draw="ss-snitt" data-source="salg_sum" data-field="snitt" data-row="0">—</span> per ordre</div></div>
+      <div class="lab-card"><p class="lab-k-label">Hettegensere</p><div class="lab-k-val" data-draw="ss-h" data-source="salg_sum" data-field="hettegensere" data-row="0">—</div><div class="lab-k-sub">solgt</div></div>
+      <div class="lab-card"><p class="lab-k-label">Jeans</p><div class="lab-k-val" data-draw="ss-j" data-source="salg_sum" data-field="jeans" data-row="0">—</div><div class="lab-k-sub">solgt</div></div>
+    </div>
+    <div class="lab-card lab-hero" id="salg-penger">
+      <p class="lab-k-label">Hva vi sitter igjen med</p>
+      <div class="lab-k-val" data-draw="sp-igjen" data-source="salg_penger" data-field="igjen" data-row="0">—</div>
+      <div class="lab-k-sub">Solgt etter returer <span data-draw="sp-oms" data-source="salg_penger" data-field="omsetning" data-row="0">—</span> − mva <span data-draw="sp-mva" data-source="salg_penger" data-field="mva" data-row="0">—</span> − varer, toll, frakt og gebyr <span data-draw="sp-vare" data-source="salg_penger" data-field="varekost" data-row="0">—</span> − TikTok-annonser <span data-draw="sp-ann" data-source="salg_penger" data-field="annonser" data-row="0">—</span>. Meta-annonser er ikke med før Meta er logget inn. Selskapsskatt er ikke trukket fra.</div>
+    </div>
+    <div class="lab-card" id="salg-graf">
+      <h2>Salg per dag</h2>
+      <div class="lab-chart" data-draw="graf-salg" data-source="salg_dager"></div>
+    </div>
+    <div class="lab-two">
+      <div class="lab-card" id="salg-kilder">
+        <h2>Hvor salgene kommer fra</h2>
+        <p class="lab-hint">Ifølge Shopify-sporingen. «Direkte / ukjent» er ofte folk som så dere på TikTok og skrev inn adressen selv.</p>
+        <div data-draw="salg-kilder" data-source="salg_kilder"></div>
+      </div>
+      <div class="lab-card" id="salg-koder">
+        <h2>Rabattkoder</h2>
+        <p class="lab-hint">Ordre der kunden brukte en kode (f.eks. STUDENT20, CNB10). Automatiske rabatter (Black Month) er ikke koder.</p>
+        <div data-draw="salg-koder" data-source="salg_koder"></div>
+      </div>
+    </div>
+    <div class="lab-card" id="salg-kampanjer">
+      <h2>Salg fra annonsekampanjer</h2>
+      <div data-draw="salg-kamp" data-source="salg_kampanjer"></div>
+    </div>
+    <div class="lab-card" id="salg-dagliste">
+      <h2>Dag for dag</h2>
+      <div class="lab-scroll" data-draw="salg-tabell" data-source="salg_dager"></div>
+    </div>
+  </section>
+
+  <!-- VIDEOER -->
+  <section class="lab-pane" id="videoer" data-fane="videoer" hidden>
+    <div class="lab-two">
+      <div class="lab-card" id="kurve">
+        <h2>Når blar folk forbi?</h2>
+        <p class="lab-hint">Andel som fortsatt ser, sekund for sekund. Valgt video mot snittet for bra og dårlige videoer.</p>
+        <div class="lab-legend" data-draw="kurve-legend">—</div>
+        <div class="lab-chart" data-draw="graf-kurve" data-source="kurver valgt"></div>
+      </div>
+      <div class="lab-card" id="detalj">
+        <div class="lab-detail" data-draw="detalj" data-source="valgt"></div>
+      </div>
+    </div>
+
+    <div class="lab-card" id="alle-videoer">
+      <div class="lab-tools">
+        <h2>Alle videoer</h2>
+        <div class="lab-seg" id="sortering" role="group" aria-label="Sorter">
+          <button type="button" data-s="nyest">Nyest</button>
+          <button type="button" data-s="views">Mest views</button>
+          <button type="button" data-s="start">Best start</button>
+        </div>
+      </div>
+      <div class="lab-tools">
+        <div class="lab-seg" id="vurdering" role="group" aria-label="Vurdering">
+          <button type="button" data-f="alle">Alle</button>
+          <button type="button" data-f="Bra">Bra</button>
+          <button type="button" data-f="Greit">Greit</button>
+          <button type="button" data-f="Dårlig">Dårlig</button>
+        </div>
+      </div>
+      <div class="lab-chips" data-draw="format-valg" data-source="formater"></div>
+      <p class="lab-hint" data-draw="liste-info">—</p>
+      <div class="lab-list" data-draw="liste" data-source="video_liste"></div>
+    </div>
+
+    <div class="lab-card" id="dna">
+      <h2>Video-DNA: hvilke typer funker?</h2>
+      <p class="lab-hint">Per type video: antall, vanlige views, hvor mange som ser etter 2 sek, og hvor mange som ble «Bra».</p>
+      <div data-draw="dna" data-source="formater"></div>
+    </div>
+  </section>
+
+  <!-- REGELBOK -->
+  <section class="lab-pane" id="regler" data-fane="regler" hidden>
+    <div>
+      <h2>Regelboka</h2>
+      <p class="lab-hint">Det tallene sier om hva som funker for CNB. «Sterk» betyr at det gjelder mange videoer og forskjellen er stor.</p>
+    </div>
+    <div class="lab-two" data-draw="regler" data-source="regler"></div>
+  </section>
+
+  <!-- ANNONSER -->
+  <section class="lab-pane" id="annonser" data-fane="annonser" hidden>
+    <div class="lab-card" id="ann-note">
+      <p class="lab-note">ROAS = kroner i salg per annonsekrone. Etter mva, varer, toll, frakt og gebyr er ca. 31 % av salget igjen, så grensen for å tjene penger er ca. 3,2 på TikTok og 4,9 på Meta (Meta-partneren tar 10 %). «ROAS Shopify» teller bare kjøp Shopify kan spore. «ROAS TikTok» teller også folk som bare så annonsen. Meta-kost kommer når Meta er logget inn.</p>
+    </div>
+    <div class="lab-two">
+      <div class="lab-card" id="kampanjer">
+        <h2>Kampanjer</h2>
+        <p class="lab-hint">Sortert etter hvor mye som er brukt. Dommen sier hva du bør gjøre.</p>
+        <div data-draw="kampanjer" data-source="annonser"></div>
+      </div>
+      <div class="lab-card" id="spark">
+        <h2>Organiske vinnere å kjøre som annonse</h2>
+        <p class="lab-hint">Videoer fra de siste 45 dagene som holdt 60 %+ etter 2 sek og som 25 %+ så ferdig. Kjør dem som Spark Ads.</p>
+        <div class="lab-list" data-draw="spark" data-source="kandidater"></div>
+      </div>
+    </div>
+  </section>
+
+  <details id="om">
+    <summary>Hvordan regnes dette?</summary>
+    <p>Startkraft = hvor mange av de som så videoen som fortsatt så etter 2 sekunder (fra TikTok Studio). Bra / Greit / Dårlig: views sammenlignet med midten av alle videoer lagt ut 15 dager før og etter. Videoer yngre enn 2 dager vurderes ikke.</p>
+    <p>Annonsekost kommer fra TikTok Ads Manager, salg fra Shopify. «Igjen» = solgt etter returer − mva − innkjøp (18 USD hettegenser, 35 USD jeans) − toll 10,7 % − frakt 13,64 euro per pakke − 2,5 % betalingsgebyr − 10 % til Meta-partneren på Meta-salg − annonser. Oppdateres hver morgen ca. kl. 06.00.</p>
+  </details>
+</div>
+
+</div>
+<script>
+(function(){
+  const DS = {}; const CALC = {}; const DRAW = {}; const ON = []; let cache = {}; let loaded = false;
+  const DEF = {f: 'alle', fmt: '', s: 'nyest', n: '30', v: '', sp: '30', fra: '', til: ''};
+  let P = Object.assign({}, DEF);
+  try { Object.assign(P, JSON.parse(localStorage.getItem('cnblab_params') || '{}')); P.v = ''; P.n = '30'; } catch (e) {}
+  const get = (id) => {
+    if (!loaded) return {status: 'loading', data: DS[id] ? [] : null};
+    if (id in DS) return {status: 'ok', data: DS[id]};
+    if (CALC[id]) {
+      if (!(id in cache)) { try { cache[id] = CALC[id].fn(...CALC[id].inputs.map((i) => get(i).data || [])); } catch (e) { console.error('calc', id, e); cache[id] = []; } }
+      return {status: 'ok', data: cache[id]};
+    }
+    return {status: 'missing', data: []};
+  };
+  let raf = 0;
+  function render() {
+    cache = {};
+    ON.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
+    Object.keys(DRAW).forEach((n) => document.querySelectorAll('[data-draw="' + n + '"]').forEach((el) => { try { DRAW[n](el); } catch (e) { console.error('draw', n, e); } }));
+  }
+  window.dash = {
+    calc: (id, def) => { CALC[id] = def; },
+    loader: () => {},
+    data: get,
+    draw: (n, fn) => { DRAW[n] = fn; },
+    onData: (fn) => { ON.push(fn); },
+    params: () => Object.assign({}, P),
+    setParams: (o) => { Object.assign(P, o); try { localStorage.setItem('cnblab_params', JSON.stringify(P)); } catch (e) {} render(); },
+    resetParams: () => { P = Object.assign({}, DEF); render(); },
+    setLink: (f) => { try { history.replaceState(null, '', '#' + f); } catch (e) {} },
+    refresh: () => {},
+    colors: ['#111', '#6b6b6b', '#1d7a3a', '#c4302b'],
+  };
+  window.cnbLabLoad = (bundle) => { Object.keys(bundle).forEach((k) => { if (Array.isArray(bundle[k])) DS[k] = bundle[k]; }); loaded = true; render(); };
+  window.addEventListener('resize', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); });
+})();
+</script>
+<script>
+window.labN = (v) => v == null || isNaN(v) ? '—' : new Intl.NumberFormat('nb-NO', {maximumFractionDigits: 0}).format(v);
+window.labKr = (v) => v == null || isNaN(v) ? '—' : labN(Math.round(v)) + ' kr';
+window.labShort = (v) => v == null ? '—' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(1).replace('.', ',') + ' mill.' : Math.abs(v) >= 1e4 ? Math.round(v / 1000) + 'k' : labN(v);
+window.labPct = (v) => v == null || isNaN(v) ? '—' : String(Math.round(v * 10) / 10).replace('.', ',') + ' %';
+window.labDag = (iso) => { const [y, m, d] = iso.split('-').map(Number); return d + '. ' + ['jan','feb','mar','apr','mai','jun','jul','aug','sep','okt','nov','des'][m - 1]; };
+window.labMed = (xs) => { const a = xs.filter((x) => x != null && !isNaN(x)).sort((p, q) => p - q); if (!a.length) return null; const h = Math.floor(a.length / 2); return a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2; };
+window.labSafeUrl = (u) => typeof u === 'string' && /^https?:\/\//.test(u) ? u : null;
+window.labStartColor = (h) => h == null ? '#eee' : h >= 60 ? 'var(--ok)' : h >= 50 ? 'var(--warn)' : 'var(--bad)';
+
+dash.calc('puls', {
+  title: 'Startkraft nå',
+  description: 'De 14 nyeste videoene som er minst 2 dager gamle: hvor mange som fortsatt ser etter 2 sek (midten), vanlige views, og andel med sterk start (60 %+). Målet er midten for alle «Bra»-videoer.',
+  inputs: ['videoer'],
+  fn: (videoer) => {
+    const ferdig = videoer.filter((v) => v.vurdering !== 'For tidlig' && v.hold_2s != null).sort((a, b) => (a.dato + a.klokke < b.dato + b.klokke ? 1 : -1));
+    const s = ferdig.slice(0, 14);
+    return [{
+      hold2_siste: labMed(s.map((v) => v.hold_2s)),
+      hold2_vinnere: labMed(ferdig.filter((v) => v.vurdering === 'Bra').map((v) => v.hold_2s)),
+      hold2_sommer: labMed(ferdig.filter((v) => v.dato < '2026-08-15').map((v) => v.hold_2s)),
+      views_siste: labMed(s.map((v) => v.views)),
+      sterk_pct_siste: s.length ? Math.round(100 * s.filter((v) => v.hold_2s >= 60).length / s.length) : null,
+      antall: s.length,
+    }];
+  },
+});
+
+dash.calc('formater', {
+  title: 'Video-DNA per type',
+  description: 'Per type video (ferdig vurderte): antall, midten av views, midten av hvor mange som ser etter 2 sek, og andel «Bra».',
+  inputs: ['videoer'],
+  fn: (videoer) => {
+    const g = {};
+    videoer.filter((v) => v.vurdering !== 'For tidlig').forEach((v) => { (g[v.format] = g[v.format] || []).push(v); });
+    return Object.keys(g).map((f) => ({format: f, antall: g[f].length, median_views: labMed(g[f].map((v) => v.views)), hold_2s: labMed(g[f].map((v) => v.hold_2s)), bra_pct: Math.round(100 * g[f].filter((v) => v.vurdering === 'Bra').length / g[f].length)})).sort((a, b) => b.median_views - a.median_views);
+  },
+});
+
+dash.calc('video_liste', {
+  title: 'Videoer etter filter',
+  description: 'Videoene som passer valgt vurdering og type, sortert som valgt.',
+  inputs: ['videoer'],
+  fn: (videoer) => {
+    const p = dash.params();
+    let L = videoer.slice();
+    if (['Bra', 'Greit', 'Dårlig'].includes(p.f)) L = L.filter((v) => v.vurdering === p.f);
+    if (p.fmt) L = L.filter((v) => v.format === p.fmt);
+    if (p.s === 'views') L.sort((a, b) => b.views - a.views);
+    else if (p.s === 'start') L.sort((a, b) => (b.hold_2s ?? -1) - (a.hold_2s ?? -1));
+    else L.sort((a, b) => (a.dato + a.klokke < b.dato + b.klokke ? 1 : -1));
+    return L;
+  },
+});
+
+dash.calc('valgt', {
+  title: 'Valgt video',
+  description: 'Videoen du har trykket på. Ellers den med flest views de siste 14 dagene.',
+  inputs: ['videoer'],
+  fn: (videoer) => {
+    const id = dash.params().v;
+    let v = id && videoer.find((x) => x.id === id);
+    if (!v) {
+      const last = videoer.reduce((a, x) => (x.dato > a ? x.dato : a), '');
+      const [y, m, d] = last.split('-').map(Number);
+      const from = new Date(Date.UTC(y, m - 1, d - 13)).toISOString().slice(0, 10);
+      v = videoer.filter((x) => x.dato >= from && x.hold_2s != null).sort((a, b) => b.views - a.views)[0] || videoer[0];
+    }
+    return v ? [v] : [];
+  },
+});
+
+dash.calc('kandidater', {
+  title: 'Spark Ad-kandidater',
+  description: 'Videoer fra de siste 45 dagene som holdt 60 %+ etter 2 sek og der 25 %+ så ferdig, sortert etter views.',
+  inputs: ['videoer'],
+  fn: (videoer) => videoer.filter((v) => v.annonse_kandidat === true || v.annonse_kandidat === 'true').sort((a, b) => b.views - a.views).slice(0, 8),
+});
+</script>
+
+<script>
+// Faner og knapper (bare klasser og hidden utenfor tegningene)
+function labVisFane(f) {
+  if (!['idag', 'salg', 'videoer', 'regler', 'annonser'].includes(f)) f = 'idag';
+  document.querySelectorAll('[data-fane]').forEach((s) => { s.hidden = s.getAttribute('data-fane') !== f; });
+  document.querySelectorAll('#faner button').forEach((b) => { const on = b.getAttribute('data-tab') === f; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+}
+window.labVisFane = labVisFane;
+document.querySelectorAll('#faner button').forEach((b) => b.addEventListener('click', () => { const f = b.getAttribute('data-tab'); labVisFane(f); dash.setLink(f); }));
+labVisFane((location.hash || '').replace('#', ''));
+document.querySelectorAll('#sortering button').forEach((b) => b.addEventListener('click', () => dash.setParams({s: b.getAttribute('data-s'), n: '30'})));
+document.querySelectorAll('#salgperiode button').forEach((b) => b.addEventListener('click', () => dash.setParams({sp: b.getAttribute('data-sp')})));
+document.querySelectorAll('#vurdering button').forEach((b) => b.addEventListener('click', () => dash.setParams({f: b.getAttribute('data-f'), n: '30'})));
+dash.onData(() => {
+  const p = dash.params();
+  const s = ['views', 'start'].includes(p.s) ? p.s : 'nyest';
+  document.querySelectorAll('#sortering button').forEach((b) => { const on = b.getAttribute('data-s') === s; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  const sp = ['7', '30', 'mnd', 'alt', 'egen'].includes(p.sp) ? p.sp : '30';
+document.querySelectorAll('#salgperiode button').forEach((b) => { const on = b.getAttribute('data-sp') === sp; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+const f = ['Bra', 'Greit', 'Dårlig'].includes(p.f) ? p.f : 'alle';
+  document.querySelectorAll('#vurdering button').forEach((b) => { const on = b.getAttribute('data-f') === f; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+});
+
+function labFail(el, q, msg) { el.replaceChildren(); if (q.status === 'error') { const p = document.createElement('p'); p.className = 'lab-err'; p.textContent = msg || 'Klarte ikke å laste tallene.'; el.append(p); } }
+window.labFail = labFail;
+function labEl(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+window.labEl = labEl;
+function labTip(box) { let t = box.querySelector('.lab-tip'); if (!t) { t = labEl('div', 'lab-tip'); t.hidden = true; box.appendChild(t); } return t; }
+function labShowTip(box, tip, x, y, lines) {
+  tip.replaceChildren(...lines.map(([a, b]) => { const d = document.createElement('div'); if (b == null) { d.className = 't'; d.textContent = a; } else { d.append(labEl('span', 't', a + ' '), document.createTextNode(b)); } return d; }));
+  tip.hidden = false;
+  const w = tip.offsetWidth;
+  tip.style.left = Math.max(0, Math.min(box.clientWidth - w, x - w / 2)) + 'px';
+  tip.style.top = Math.max(0, y - tip.offsetHeight - 10) + 'px';
+}
+window.labTip = labTip; window.labShowTip = labShowTip;
+function labSpark(pts, w, h) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.setAttribute('width', w); svg.setAttribute('height', h); svg.setAttribute('aria-hidden', 'true');
+  const p = pts.slice(0, 11);
+  if (p.length > 1) {
+    const x = (i) => 2 + (i / 10) * (w - 4); const y = (v) => 2 + (1 - v / 100) * (h - 4);
+    const bg = document.createElementNS(ns, 'path'); bg.setAttribute('d', `M2,${h - 2}H${w - 2}`); bg.setAttribute('stroke', '#eee'); svg.appendChild(bg);
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', p.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(''));
+    path.setAttribute('fill', 'none'); path.setAttribute('stroke', labStartColor(p[2])); path.setAttribute('stroke-width', '2'); path.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(path);
+  }
+  return svg;
+}
+window.labSpark = labSpark;
+</script>
+
+<script>
+// I dag
+const pOne = (name, fn) => dash.draw(name, (el) => {
+  const q = dash.data('puls');
+  if (q.status !== 'ok' || !q.data || !q.data[0]) { if (q.status !== 'loading') { el.replaceChildren(); el.textContent = '—'; } return; }
+  fn(el, q.data[0]);
+});
+pOne('p-hold', (el, r) => { el.textContent = labPct(r.hold2_siste); el.className = r.hold2_siste >= 60 ? 'lab-good' : r.hold2_siste >= 50 ? 'lab-wait' : 'lab-bad'; });
+pOne('p-mal', (el, r) => { el.textContent = labPct(r.hold2_vinnere); });
+pOne('p-views', (el, r) => { el.textContent = labShort(r.views_siste); });
+pOne('p-sterk', (el, r) => { el.textContent = labPct(r.sterk_pct_siste); });
+pOne('p-meter', (el, r) => {
+  const f = labEl('div', 'lab-meter-fill'); f.style.width = Math.min(100, r.hold2_siste || 0) + '%'; f.style.background = labStartColor(r.hold2_siste);
+  const g = labEl('div', 'lab-meter-goal'); g.style.left = (r.hold2_vinnere || 0) + '%';
+  el.replaceChildren(f, g);
+});
+pOne('p-tekst', (el, r) => {
+  const diff = Math.round((r.hold2_vinnere || 0) - (r.hold2_siste || 0));
+  el.textContent = diff > 0
+    ? `${diff} prosentpoeng under vinnerne. I sommer holdt videoene ${labPct(r.hold2_sommer)}. Starten er det viktigste å fikse.`
+    : 'På nivå med vinnerne. Fortsett med det som funker nå.';
+});
+
+dash.draw('brief', (el) => {
+  const q = dash.data('brief');
+  if (q.status !== 'ok') return labFail(el, q);
+  const cols = ['Noah', 'Cesar', 'Lært'];
+  el.replaceChildren(...cols.map((who) => {
+    const col = labEl('div', 'lab-brief-col');
+    col.append(labEl('span', 'lab-chip who-' + who, who === 'Lært' ? 'Lært' : who === 'Noah' ? 'Noah · organisk' : 'Cesar · annonser'));
+    q.data.filter((r) => r.hvem === who).forEach((r) => {
+      const it = labEl('div', 'lab-brief-item who-' + who);
+      it.append(labEl('b', null, r.overskrift), labEl('span', null, r.tekst));
+      col.append(it);
+    });
+    return col;
+  }));
+});
+
+dash.draw('ideer', (el) => {
+  const q = dash.data('ideer');
+  if (q.status !== 'ok') return labFail(el, q);
+  el.replaceChildren(...q.data.map((r) => {
+    const c = labEl('article', 'lab-card lab-idea');
+    const top = labEl('div', 'top');
+    top.append(labEl('span', 'nr', String(r.nr)), labEl('span', 'lab-chip who-' + r.hvem, r.hvem));
+    c.append(top, labEl('h3', null, r.tittel));
+    const dl = labEl('dl');
+    [['Første sekund', r.forste_sekund], ['Vri', r.vri], ['Lengde', r.lengde], ['Hvorfor', r.hvorfor]].forEach(([k, v]) => { if (v) dl.append(labEl('dt', null, k), labEl('dd', null, v)); });
+    c.append(dl);
+    if (r.basert_pa) {
+      const s = labEl('div', 'src');
+      s.append(document.createTextNode('Basert på: '));
+      const a = labEl('a', null, '«' + r.basert_tekst + '»'); a.href = 'https://www.tiktok.com/@cesarnoirblix/video/' + encodeURIComponent(r.basert_pa); a.target = '_blank'; a.rel = 'noopener';
+      s.append(a, document.createTextNode(r.basert_views ? ' · ' + labShort(Number(r.basert_views)) + ' views' : ''));
+      c.append(s);
+    }
+    return c;
+  }));
+});
+
+dash.draw('graf-uker', (el) => {
+  const q = dash.data('uker');
+  if (q.status !== 'ok') return labFail(el, q);
+  const rows = q.data.map((r) => ({...r, hold_2s: Number(r.hold_2s), median_views: Number(r.median_views)}));
+  const W = el.clientWidth || 600, H = 240, m = {t: 12, r: 12, b: 26, l: 40};
+  const x = d3.scalePoint().domain(rows.map((r) => r.uke)).range([m.l + 6, W - m.r - 6]);
+  const y = d3.scaleLinear().domain([30, 75]).range([H - m.b, m.t]);
+  const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('role', 'img').attr('aria-label', 'Startkraft per uke');
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat((v) => v + ' %')).call((g) => g.select('.domain').remove());
+  const every = Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor((W - m.l) / 60))));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(rows.map((r) => r.uke).filter((d, i) => i % every === 0)).tickFormat(labDag).tickSize(0)).call((g) => g.select('.domain').remove()).selectAll('text').attr('dy', '1em');
+  svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(60)).attr('y2', y(60)).attr('stroke', 'var(--ok)').attr('stroke-dasharray', '4 4');
+  svg.append('path').datum(rows).attr('fill', 'none').attr('stroke', '#111').attr('stroke-width', 2.5).attr('d', d3.line().x((r) => x(r.uke)).y((r) => y(r.hold_2s)).curve(d3.curveMonotoneX));
+  svg.append('g').selectAll('circle').data(rows).join('circle').attr('cx', (r) => x(r.uke)).attr('cy', (r) => y(r.hold_2s)).attr('r', 4).attr('fill', (r) => labStartColor(r.hold_2s));
+  const tip = labTip(el);
+  const step = rows.length > 1 ? x(rows[1].uke) - x(rows[0].uke) : W;
+  svg.append('g').selectAll('rect').data(rows).join('rect').attr('x', (r) => x(r.uke) - step / 2).attr('width', step).attr('y', m.t).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    .on('mousemove touchstart', (ev, r) => { const sc = el.clientWidth / W; labShowTip(el, tip, x(r.uke) * sc, y(r.hold_2s) * sc, [['Uka fra ' + labDag(r.uke)], ['Ser etter 2 sek:', labPct(r.hold_2s)], ['Vanlige views:', labN(r.median_views)], ['Videoer:', labN(Number(r.videoer))], ['Beste:', labShort(Number(r.beste_views)) + ' views']]); })
+    .on('mouseleave', () => { tip.hidden = true; });
+  el.replaceChildren(svg.node(), tip);
+});
+</script>
+
+<script>
+// Videoer
+dash.draw('kurve-legend', (el) => {
+  const items = [['Valgt video', 'var(--ink)'], ['Bra-videoer', 'var(--ok)'], ['Greit', 'var(--warn)'], ['Dårlig', 'var(--bad)']];
+  el.replaceChildren(...items.map(([t, c]) => { const s = labEl('span'); const i = labEl('i'); i.style.background = c; s.append(i, document.createTextNode(t)); return s; }));
+});
+
+dash.draw('graf-kurve', (el) => {
+  const q = dash.data('kurver'); const qv = dash.data('valgt');
+  if (q.status !== 'ok') return labFail(el, q);
+  const base = q.data.map((r) => ({s: Number(r.sekund), bra: Number(r.bra), greit: Number(r.greit), darlig: Number(r.darlig)}));
+  let sel = [];
+  if (qv.status === 'ok' && qv.data && qv.data[0] && qv.data[0].kurve) {
+    const pts = String(qv.data[0].kurve).split(',').map(Number); const xs = String(qv.data[0].kurve_sek).split(',').map(Number);
+    sel = xs.map((s, i) => ({s, v: pts[i]})).filter((p) => p.s <= 10);
+  }
+  const W = el.clientWidth || 500, H = 250, m = {t: 12, r: 14, b: 28, l: 40};
+  const x = d3.scaleLinear().domain([0, 10]).range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain([0, 100]).range([H - m.b, m.t]);
+  const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('role', 'img').attr('aria-label', 'Hvor mange som ser videoen sekund for sekund');
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat((v) => v + ' %')).call((g) => g.select('.domain').remove());
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(10).tickFormat((v) => v + 's').tickSize(0)).call((g) => g.select('.domain').remove()).selectAll('text').attr('dy', '1em');
+  svg.append('rect').attr('x', x(0)).attr('width', x(2) - x(0)).attr('y', m.t).attr('height', H - m.t - m.b).attr('fill', 'var(--gold)').attr('opacity', 0.08);
+  const line = (k) => d3.line().x((r) => x(r.s)).y((r) => y(r[k])).curve(d3.curveMonotoneX);
+  [['bra', 'var(--ok)'], ['greit', 'var(--warn)'], ['darlig', 'var(--bad)']].forEach(([k, c]) => svg.append('path').datum(base).attr('fill', 'none').attr('stroke', c).attr('stroke-width', 2).attr('opacity', 0.75).attr('d', line(k)));
+  if (sel.length > 1) {
+    svg.append('path').datum(sel).attr('fill', 'none').attr('stroke', 'var(--ink)').attr('stroke-width', 3).attr('d', d3.line().x((p) => x(p.s)).y((p) => y(p.v)).curve(d3.curveMonotoneX));
+    svg.append('g').selectAll('circle').data(sel).join('circle').attr('cx', (p) => x(p.s)).attr('cy', (p) => y(p.v)).attr('r', 3).attr('fill', 'var(--ink)');
+  }
+  const tip = labTip(el);
+  svg.append('g').selectAll('rect').data(base).join('rect').attr('x', (r) => x(r.s) - (x(1) - x(0)) / 2).attr('width', x(1) - x(0)).attr('y', m.t).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    .on('mousemove touchstart', (ev, r) => {
+      const sv = sel.find((p) => p.s === r.s); const sc = el.clientWidth / W;
+      const lines = [['Etter ' + r.s + ' sek']];
+      if (sv) lines.push(['Valgt video:', labPct(sv.v)]);
+      lines.push(['Bra-videoer:', labPct(r.bra)], ['Greit:', labPct(r.greit)], ['Dårlig:', labPct(r.darlig)]);
+      labShowTip(el, tip, x(r.s) * sc, y(sv ? sv.v : r.bra) * sc, lines);
+    })
+    .on('mouseleave', () => { tip.hidden = true; });
+  el.replaceChildren(svg.node(), tip);
+});
+
+dash.draw('detalj', (el) => {
+  const q = dash.data('valgt');
+  if (q.status !== 'ok' || !q.data || !q.data[0]) return labFail(el, q);
+  const v = q.data[0];
+  const head = labEl('div');
+  const top = labEl('div'); top.style.cssText = 'display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px';
+  top.append(labEl('span', 'lab-k-label', labDag(v.dato) + ' kl. ' + (v.klokke || '') + ' · ' + v.ukedag), labEl('span', 'lab-badge b-' + String(v.vurdering).split(' ')[0], v.vurdering));
+  head.append(top, labEl('div', 'cap', v.tekst || '(uten tekst)'));
+  const dna = labEl('div', 'lab-dna');
+  [v.format, v.lengde_gruppe, v.sprak + ' tekst', v.teksttype].forEach((t) => dna.append(labEl('span', 'lab-chip', t)));
+  const stats = labEl('div', 'lab-stats');
+  const st = (l, f, val, cls) => { const s = labEl('div', 'lab-stat'); const n = labEl('div', 'n', val); n.setAttribute('data-source', 'valgt'); n.setAttribute('data-field', f); n.setAttribute('data-row', '0'); if (cls) n.className = 'n ' + cls; s.append(labEl('div', 'l', l), n); return s; };
+  stats.append(
+    st('Views', 'views', labShort(Number(v.views))),
+    st('× vanlig', 'ganger_vanlig', v.ganger_vanlig == null ? '—' : String(v.ganger_vanlig).replace('.', ',') + '×'),
+    st('Ser etter 1 sek', 'hold_1s', labPct(v.hold_1s)),
+    st('Ser etter 2 sek', 'hold_2s', labPct(v.hold_2s), v.hold_2s >= 60 ? 'lab-good' : v.hold_2s >= 50 ? 'lab-wait' : 'lab-bad'),
+    st('Ser av lengden', 'sett_pct', labPct(v.sett_pct)),
+    st('Så helt ferdig', 'fullfort_pct', labPct(v.fullfort_pct)),
+    st('Delinger / 1000', 'delinger_1000', v.delinger_1000 == null ? '—' : String(v.delinger_1000).replace('.', ',')),
+    st('Fra «For deg»', 'fyp_pct', labPct(v.fyp_pct)),
+  );
+  const pm = labEl('div', 'lab-pm');
+  const list = (title, txt, cls) => { const d = labEl('div'); d.append(labEl('h3', cls, title)); const ul = labEl('ul'); String(txt || '').split(' | ').filter(Boolean).forEach((t) => ul.append(labEl('li', null, t))); if (!ul.children.length) ul.append(labEl('li', null, 'Ingenting spesielt.')); d.append(ul); return d; };
+  pm.append(list('Hva funket', v.bra_ting, 'lab-good'), list('Hva holdt den tilbake', v.darlig_ting, 'lab-bad'));
+  const vri = labEl('div', 'lab-vri'); vri.append(labEl('b', null, 'Liten vri neste gang: '), document.createTextNode(v.vri || ''));
+  const kids = [head, dna, stats, pm, vri];
+  const url = labSafeUrl(v.lenke);
+  if (url) { const a = labEl('a', null, 'Se videoen på TikTok ↗'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.style.fontSize = '14px'; kids.push(a); }
+  el.replaceChildren(...kids);
+});
+
+dash.draw('format-valg', (el) => {
+  const q = dash.data('formater');
+  if (q.status !== 'ok') return labFail(el, q);
+  const cur = dash.params().fmt || '';
+  const mk = (val, txt) => { const b = labEl('button', val === cur ? 'on' : null, txt); b.type = 'button'; b.setAttribute('aria-pressed', val === cur ? 'true' : 'false'); b.addEventListener('click', () => dash.setParams({fmt: val === cur ? '' : val, n: '30'})); return b; };
+  el.replaceChildren(mk('', 'Alle typer'), ...q.data.map((r) => mk(r.format, r.format)));
+});
+
+dash.draw('liste-info', (el) => {
+  const q = dash.data('video_liste');
+  if (q.status !== 'ok') { el.textContent = '—'; return; }
+  el.textContent = labN(q.data.length) + ' videoer. Trykk på en for å se kurven og hva som funket.';
+});
+
+dash.draw('liste', (el) => {
+  const q = dash.data('video_liste');
+  if (q.status !== 'ok') return labFail(el, q);
+  const p = dash.params(); const n = Math.max(30, Number(p.n) || 30);
+  const sel = dash.data('valgt'); const selId = sel.status === 'ok' && sel.data && sel.data[0] ? sel.data[0].id : null;
+  const rows = q.data.slice(0, n).map((v) => {
+    const b = labEl('button', 'lab-vid' + (v.id === selId ? ' on' : '')); b.type = 'button';
+    b.append(labSpark(String(v.kurve || '').split(',').filter(Boolean).map(Number), 64, 30));
+    const t = labEl('div', 'txt'); t.append(labEl('div', 'cap', v.tekst || '(uten tekst)'), labEl('div', 'meta', labDag(v.dato) + ' · ' + v.format + ' · ' + Math.round(Number(v.lengde_s)) + ' sek'));
+    const r = labEl('div', 'v'); r.append(labEl('b', null, labShort(Number(v.views))));
+    const h = labEl('span', null, v.hold_2s == null ? '—' : v.hold_2s + ' % etter 2s'); h.style.color = labStartColor(v.hold_2s); r.append(h);
+    b.append(t, r);
+    b.addEventListener('click', () => { dash.setParams({v: v.id}); const d = document.getElementById('kurve'); if (d && d.scrollIntoView) d.scrollIntoView({behavior: 'smooth', block: 'start'}); });
+    return b;
+  });
+  if (q.data.length > n) { const m = labEl('button', 'lab-more', 'Vis flere (' + labN(q.data.length - n) + ' til)'); m.type = 'button'; m.addEventListener('click', () => dash.setParams({n: String(n + 40)})); rows.push(m); }
+  if (!rows.length) rows.push(labEl('p', 'lab-hint', 'Ingen videoer passer filteret.'));
+  el.replaceChildren(...rows);
+});
+
+dash.draw('dna', (el) => {
+  const q = dash.data('formater');
+  if (q.status !== 'ok') return labFail(el, q);
+  const max = d3.max(q.data, (r) => r.median_views) || 1;
+  el.replaceChildren(...q.data.map((r) => {
+    const row = labEl('div', 'lab-row');
+    const nm = labEl('div'); nm.append(labEl('div', null, r.format), labEl('div', 'sub', labN(r.antall) + ' videoer'));
+    const tr = labEl('div', 'lab-track'); const f = labEl('div', 'lab-fill'); f.style.width = (100 * r.median_views / max) + '%'; f.style.background = labStartColor(r.hold_2s); tr.append(f);
+    row.append(nm, tr, labEl('div', 'num', labShort(r.median_views) + ' views'), labEl('div', 'num', labPct(r.hold_2s) + ' start'), labEl('div', 'num hide-m', labPct(r.bra_pct) + ' bra'));
+    return row;
+  }));
+});
+</script>
+
+<script>
+// Regelbok og annonser
+dash.draw('regler', (el) => {
+  const q = dash.data('regler');
+  if (q.status !== 'ok') return labFail(el, q);
+  el.replaceChildren(...q.data.map((r) => {
+    const c = labEl('article', 'lab-card lab-rule');
+    const head = labEl('div', 'head'); const tx = labEl('div');
+    tx.append(labEl('h3', null, r.regel), labEl('p', null, r.hvorfor));
+    head.append(labEl('span', 'nr', String(r.nr)), tx);
+    c.append(head);
+    const av = r.a_views == null ? null : Number(r.a_views), bv = r.b_views == null ? null : Number(r.b_views);
+    if (av != null && bv != null) {
+      const vs = labEl('div', 'lab-vs'); const mx = Math.max(av, bv) || 1;
+      [[r.a, av, r.a_antall, 'var(--ok)'], [r.b, bv, r.b_antall, 'var(--bad)']].forEach(([lbl, val, n, col]) => {
+        const tr = labEl('div', 'lab-track'); const f = labEl('div', 'lab-fill'); f.style.width = (100 * val / mx) + '%'; f.style.background = av >= bv ? col : (col === 'var(--ok)' ? 'var(--bad)' : 'var(--ok)'); tr.append(f);
+        vs.append(labEl('span', 'lb', lbl + (Number(n) > 1 ? ' (' + n + ')' : '')), tr, labEl('span', 'num', labShort(val)));
+      });
+      c.append(vs);
+    } else {
+      const vs = labEl('div', 'lab-vs');
+      vs.append(labEl('span', 'lb', '✓ ' + r.a), labEl('span'), labEl('span'), labEl('span', 'lb', '✗ ' + r.b), labEl('span'), labEl('span'));
+      c.append(vs);
+    }
+    const foot = labEl('div', 'foot');
+    if (r.ganger != null && Number(r.ganger) !== 0) { const g = Number(r.ganger); foot.append(labEl('span', 'lab-x', (g >= 1 ? String(g).replace('.', ',') + '× flere views' : String(Math.round(10 / g) / 10).replace('.', ',') + '× færre views'))); }
+    foot.append(labEl('span', 'lab-badge b-' + r.sikkerhet.split(' ')[0], r.sikkerhet), labEl('span', 'lab-chip', 'Eier: ' + r.eier), labEl('span', 'lab-chip', r.kilde));
+    c.append(foot);
+    return c;
+  }));
+});
+
+dash.draw('kampanjer', (el) => {
+  const q = dash.data('annonser');
+  if (q.status !== 'ok') return labFail(el, q);
+  el.replaceChildren(...q.data.map((r) => {
+    const c = labEl('div', 'lab-camp');
+    c.append(labEl('div', 'name', (r.plattform === 'Meta' ? 'Meta · ' : 'TikTok · ') + r.kampanje), labEl('span', 'lab-badge b-' + String(r.dom).split(' ')[0], r.dom));
+    const nums = labEl('div', 'nums');
+    const nn = (x) => (x == null ? null : Number(x));
+const dec = (x) => (x == null ? '—' : String(x).replace('.', ','));
+[['Brukt', r.brukt == null ? 'venter' : labKr(nn(r.brukt))], ['ROAS Shopify', dec(r.roas)], ['ROAS TikTok', dec(r.tiktok_roas)], ['Besøk', labN(nn(r.besok))], ['I kurv', labPct(r.kurv_pct)], ['Ordre', labN(nn(r.ordre))], ['Omsetning', labKr(nn(r.omsetning))]].forEach(([k, v]) => { const s = labEl('span'); s.append(document.createTextNode(k + ' '), labEl('b', null, v)); nums.append(s); });
+    c.append(nums, labEl('div', 'why', r.grunn));
+    return c;
+  }));
+});
+
+dash.draw('spark', (el) => {
+  const q = dash.data('kandidater');
+  if (q.status !== 'ok') return labFail(el, q);
+  if (!q.data.length) { el.replaceChildren(labEl('p', 'lab-hint', 'Ingen ferske videoer har sterk nok start ennå.')); return; }
+  el.replaceChildren(...q.data.map((v) => {
+    const url = labSafeUrl(v.lenke);
+    const b = labEl(url ? 'a' : 'div', 'lab-vid'); if (url) { b.href = url; b.target = '_blank'; b.rel = 'noopener'; }
+    b.style.textDecoration = 'none';
+    b.append(labSpark(String(v.kurve || '').split(',').filter(Boolean).map(Number), 64, 30));
+    const t = labEl('div', 'txt'); t.append(labEl('div', 'cap', v.tekst || '(uten tekst)'), labEl('div', 'meta', labDag(v.dato) + ' · ' + labPct(v.fullfort_pct) + ' så ferdig · ' + v.format));
+    const r = labEl('div', 'v'); r.append(labEl('b', null, labShort(Number(v.views)))); const h = labEl('span', null, v.hold_2s + ' % etter 2s'); h.style.color = labStartColor(v.hold_2s); r.append(h);
+    b.append(t, r);
+    return b;
+  }));
+});
+</script>
+
+<script>
+// Salg
+window.labIso = (d) => d.toISOString().slice(0, 10);
+window.labPeriode = (ordre) => {
+  const p = dash.params(); const sp = ['7', '30', 'mnd', 'alt', 'egen'].includes(p.sp) ? p.sp : '30';
+  const last = ordre.reduce((a, r) => (r.dato > a ? r.dato : a), '');
+  const first = ordre.reduce((a, r) => (!a || r.dato < a ? r.dato : a), '');
+  if (!last) return {fra: '', til: '', sp};
+  const [y, m, d] = last.split('-').map(Number);
+  if (sp === 'alt') return {fra: first, til: last, sp};
+  if (sp === 'mnd') return {fra: last.slice(0, 8) + '01', til: last, sp};
+  if (sp === 'egen') { const fra = /^\d{4}-\d{2}-\d{2}$/.test(p.fra || '') ? p.fra : first; const til = /^\d{4}-\d{2}-\d{2}$/.test(p.til || '') ? p.til : last; return {fra, til, sp}; }
+  const n = Number(sp); return {fra: labIso(new Date(Date.UTC(y, m - 1, d - (n - 1)))), til: last, sp};
+};
+dash.calc('salg_utvalg', {
+  title: 'Ordre i valgt periode',
+  description: 'Alle ordre fra Shopify mellom valgt fra- og til-dato.',
+  inputs: ['ordre'],
+  fn: (ordre) => { const p = labPeriode(ordre); return ordre.filter((r) => r.dato >= p.fra && r.dato <= p.til); },
+});
+dash.calc('salg_sum', {
+  title: 'Salg i perioden',
+  description: 'Sum av ordrebeløp (kr, med mva), antall ordre, plagg og snitt per ordre i valgt periode.',
+  inputs: ['salg_utvalg'],
+  fn: (o) => { const kr = o.reduce((a, r) => a + Number(r.kr || 0), 0); return [{kr: Math.round(kr), ordre: o.length, hettegensere: o.reduce((a, r) => a + Number(r.hettegensere || 0), 0), jeans: o.reduce((a, r) => a + Number(r.jeans || 0), 0), snitt: o.length ? Math.round(kr / o.length) : null}]; },
+});
+dash.calc('salg_dager', {
+  title: 'Salg per dag',
+  description: 'Per dag i valgt periode: solgt (kr), ordre, hettegensere, jeans, annonsekost og hva som er igjen etter alt. Dager uten salg er med som 0.',
+  inputs: ['ordre', 'salg_utvalg', 'dager'],
+  fn: (ordre, o, dager) => {
+    const dg = {}; dager.forEach((r) => { dg[r.dato] = r; });
+    const p = labPeriode(ordre); if (!p.fra) return [];
+    const by = {}; o.forEach((r) => { const x = by[r.dato] || (by[r.dato] = {dato: r.dato, kr: 0, ordre: 0, hettegensere: 0, jeans: 0}); x.kr += Number(r.kr || 0); x.ordre += 1; x.hettegensere += Number(r.hettegensere || 0); x.jeans += Number(r.jeans || 0); });
+    const out = []; const [y, m, d] = p.fra.split('-').map(Number); let t = new Date(Date.UTC(y, m - 1, d));
+    for (let i = 0; i < 400; i++) { const k = labIso(t); if (k > p.til) break; const x = by[k] || {dato: k, kr: 0, ordre: 0, hettegensere: 0, jeans: 0}; x.kr = Math.round(x.kr); const g = dg[k]; x.annonser = g ? Math.round(Number(g.annonser) || 0) : null; x.igjen = g ? Math.round((Number(g.igjen_for_annonser) || 0) - (Number(g.annonser) || 0)) : null; out.push(x); t = new Date(t.getTime() + 864e5); }
+    return out;
+  },
+});
+const groupBy = (o, key) => { const g = {}; o.forEach((r) => { const k = r[key] || '—'; const x = g[k] || (g[k] = {navn: k, ordre: 0, kr: 0}); x.ordre += 1; x.kr += Number(r.kr || 0); }); const tot = o.reduce((a, r) => a + Number(r.kr || 0), 0) || 1; return Object.values(g).map((x) => ({...x, kr: Math.round(x.kr), andel: Math.round(1000 * x.kr / tot) / 10})).sort((a, b) => b.kr - a.kr); };
+window.labGroupBy = groupBy;
+dash.calc('salg_penger', {
+  title: 'Igjen i perioden',
+  description: 'Fra CNB-tallene per dag: solgt etter returer minus mva, minus varer (18 USD hettegenser, 35 USD jeans), toll 10,7 %, frakt 13,64 euro per pakke, betalingsgebyr 2,5 % og Meta-partnerens 10 %, minus annonsekost.',
+  inputs: ['ordre', 'dager'],
+  fn: (ordre, dager) => {
+    const p = labPeriode(ordre); const d = dager.filter((r) => r.dato >= p.fra && r.dato <= p.til);
+    const s = (k) => Math.round(d.reduce((a, r) => a + (Number(r[k]) || 0), 0));
+    const ann = s('annonser');
+    return [{omsetning: s('omsetning'), mva: s('mva'), varekost: s('varekost'), annonser: ann, igjen: s('igjen_for_annonser') - ann}];
+  },
+});
+dash.calc('salg_kilder', {
+  title: 'Salg per kilde',
+  description: 'Ordre og kroner per kilde (TikTok-annonse, Meta-annonse, TikTok gratis, e-post, Google osv.) i valgt periode, og andel av kronene.',
+  inputs: ['salg_utvalg'],
+  fn: (o) => labGroupBy(o, 'kilde'),
+});
+dash.calc('salg_koder', {
+  title: 'Salg per rabattkode',
+  description: 'Ordre og kroner per rabattkode i valgt periode. «Ingen kode» = kjøpt uten kode.',
+  inputs: ['salg_utvalg'],
+  fn: (o) => labGroupBy(o, 'rabattkode'),
+});
+dash.calc('salg_kampanjer', {
+  title: 'Salg per annonsekampanje',
+  description: 'Ordre og kroner per TikTok- eller Meta-kampanje i valgt periode, ifølge Shopify-sporingen.',
+  inputs: ['salg_utvalg'],
+  fn: (o) => labGroupBy(o.filter((r) => r.kilde === 'TikTok-annonse' || r.kilde === 'Meta-annonse').map((r) => ({...r, kamp: (r.kilde === 'Meta-annonse' ? 'Meta · ' : 'TikTok · ') + (r.kampanje || 'uten navn')})), 'kamp'),
+});
+dash.calc('siste_dag', {
+  title: 'Siste dag med tall',
+  description: 'Den nyeste dagen i ordrelista: solgt (kr), ordre, hettegensere, jeans, de største kildene, og hva som er igjen etter mva, varer, toll, frakt, gebyr og annonser.',
+  inputs: ['ordre', 'dager'],
+  fn: (ordre, dager) => {
+    const last = ordre.reduce((a, r) => (r.dato > a ? r.dato : a), ''); const o = ordre.filter((r) => r.dato === last);
+    const dg = dager.find((r) => r.dato === last);
+    const k = labGroupBy(o, 'kilde').slice(0, 3).map((x) => x.navn + ' ' + x.ordre).join(', ');
+    return last ? [{dato: last, kr: Math.round(o.reduce((a, r) => a + Number(r.kr || 0), 0)), ordre: o.length, hettegensere: o.reduce((a, r) => a + Number(r.hettegensere || 0), 0), jeans: o.reduce((a, r) => a + Number(r.jeans || 0), 0), kilder: k, igjen: dg ? Math.round(Number(dg.igjen_etter_annonser ?? dg.igjen_for_annonser)) : null}] : [];
+  },
+});
+
+const sOne = (src, name, fn) => dash.draw(name, (el) => { const q = dash.data(src); if (q.status !== 'ok' || !q.data || !q.data[0]) { if (q.status !== 'loading') el.textContent = '—'; return; } fn(el, q.data[0]); });
+sOne('siste_dag', 'sd-label', (el, r) => { el.textContent = 'Solgt ' + labDag(r.dato); });
+sOne('siste_dag', 'sd-kr', (el, r) => { el.textContent = labKr(r.kr); });
+sOne('siste_dag', 'sd-ordre', (el, r) => { el.textContent = labN(r.ordre); });
+sOne('siste_dag', 'sd-h', (el, r) => { el.textContent = labN(r.hettegensere); });
+sOne('siste_dag', 'sd-j', (el, r) => { el.textContent = labN(r.jeans); });
+sOne('siste_dag', 'sd-igjen', (el, r) => { el.textContent = labKr(r.igjen); el.className = r.igjen == null ? '' : r.igjen >= 0 ? 'lab-good' : 'lab-bad'; });
+sOne('siste_dag', 'sd-kilder', (el, r) => { el.textContent = 'Kom fra: ' + r.kilder + '. Dagens tall er ikke ferdige før dagen er over.'; });
+sOne('salg_sum', 'ss-kr', (el, r) => { el.textContent = labKr(r.kr); });
+sOne('salg_penger', 'sp-igjen', (el, r) => { el.textContent = labKr(r.igjen); el.className = r.igjen >= 0 ? 'lab-good' : 'lab-bad'; });
+sOne('salg_penger', 'sp-oms', (el, r) => { el.textContent = labKr(r.omsetning); });
+sOne('salg_penger', 'sp-mva', (el, r) => { el.textContent = labKr(r.mva); });
+sOne('salg_penger', 'sp-vare', (el, r) => { el.textContent = labKr(r.varekost); });
+sOne('salg_penger', 'sp-ann', (el, r) => { el.textContent = labKr(r.annonser); });
+sOne('salg_sum', 'ss-ordre', (el, r) => { el.textContent = labN(r.ordre); });
+sOne('salg_sum', 'ss-snitt', (el, r) => { el.textContent = labKr(r.snitt); });
+sOne('salg_sum', 'ss-h', (el, r) => { el.textContent = labN(r.hettegensere); });
+sOne('salg_sum', 'ss-j', (el, r) => { el.textContent = labN(r.jeans); });
+dash.draw('ss-periode', (el) => { const q = dash.data('ordre'); if (q.status !== 'ok') { el.textContent = '—'; return; } const p = labPeriode(q.data); el.textContent = p.fra ? labDag(p.fra) + ' – ' + labDag(p.til) : '—'; });
+
+dash.draw('salg-datoer', (el) => {
+  const q = dash.data('ordre'); const p = dash.params();
+  if (p.sp !== 'egen' || q.status !== 'ok') { el.replaceChildren(); return; }
+  const per = labPeriode(q.data); const first = q.data.reduce((a, r) => (!a || r.dato < a ? r.dato : a), ''); const last = q.data.reduce((a, r) => (r.dato > a ? r.dato : a), '');
+  const box = labEl('div', 'lab-dates');
+  const mk = (lbl, key, val) => { const l = labEl('label', null, lbl); const i = document.createElement('input'); i.type = 'date'; i.min = first; i.max = last; i.value = val; i.addEventListener('change', () => { if (i.value && i.validity.valid) dash.setParams({[key]: i.value}); }); l.append(i); return l; };
+  box.append(mk('Fra', 'fra', per.fra), mk('Til', 'til', per.til));
+  el.replaceChildren(box);
+});
+
+dash.draw('graf-salg', (el) => {
+  const q = dash.data('salg_dager');
+  if (q.status !== 'ok') return labFail(el, q);
+  const rows = q.data; if (!rows.length) { el.replaceChildren(labEl('p', 'lab-hint', 'Ingen salg i perioden.')); return; }
+  const W = el.clientWidth || 600, H = 240, m = {t: 12, r: 8, b: 26, l: 48};
+  const x = d3.scaleBand().domain(rows.map((r) => r.dato)).range([m.l, W - m.r]).padding(0.2);
+  const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.kr) || 1]).nice().range([H - m.b, m.t]);
+  const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('role', 'img').attr('aria-label', 'Salg per dag');
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat((v) => labShort(v))).call((g) => g.select('.domain').remove());
+  const every = Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor((W - m.l) / 56))));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(rows.map((r) => r.dato).filter((d, i) => i % every === 0)).tickFormat(labDag).tickSize(0)).call((g) => g.select('.domain').remove()).selectAll('text').attr('dy', '1em');
+  svg.append('g').selectAll('rect').data(rows).join('rect').attr('x', (r) => x(r.dato)).attr('width', x.bandwidth()).attr('y', (r) => y(r.kr)).attr('height', (r) => y(0) - y(r.kr)).attr('fill', '#111');
+  const tip = labTip(el);
+  svg.append('g').selectAll('rect').data(rows).join('rect').attr('x', (r) => x(r.dato) - x.step() * x.paddingInner() / 2).attr('width', x.step()).attr('y', m.t).attr('height', H - m.t - m.b).attr('fill', 'transparent')
+    .on('mousemove touchstart', (ev, r) => { const sc = el.clientWidth / W; labShowTip(el, tip, (x(r.dato) + x.bandwidth() / 2) * sc, y(r.kr) * sc, [[labDag(r.dato)], ['Solgt:', labKr(r.kr)], ['Ordre:', labN(r.ordre)], ['Hettegensere:', labN(r.hettegensere)], ['Jeans:', labN(r.jeans)], ['Igjen etter alt:', labKr(r.igjen)]]); })
+    .on('mouseleave', () => { tip.hidden = true; });
+  el.replaceChildren(svg.node(), tip);
+});
+
+const barList = (el, q, empty) => {
+  if (q.status !== 'ok') return labFail(el, q);
+  if (!q.data.length) { el.replaceChildren(labEl('p', 'lab-hint', empty)); return; }
+  const max = d3.max(q.data, (r) => r.kr) || 1;
+  el.replaceChildren(...q.data.map((r) => {
+    const row = labEl('div', 'lab-row'); row.style.gridTemplateColumns = 'minmax(120px,1.4fr) 1.6fr auto auto';
+    const nm = labEl('div'); nm.append(labEl('div', null, r.navn), labEl('div', 'sub', labN(r.ordre) + ' ordre'));
+    const tr = labEl('div', 'lab-track'); const f = labEl('div', 'lab-fill'); f.style.width = (100 * r.kr / max) + '%'; tr.append(f);
+    row.append(nm, tr, labEl('div', 'num', labKr(r.kr)), labEl('div', 'num hide-m', labPct(r.andel)));
+    return row;
+  }));
+};
+dash.draw('salg-kilder', (el) => barList(el, dash.data('salg_kilder'), 'Ingen salg i perioden.'));
+dash.draw('salg-koder', (el) => barList(el, dash.data('salg_koder'), 'Ingen salg i perioden.'));
+dash.draw('salg-kamp', (el) => barList(el, dash.data('salg_kampanjer'), 'Ingen salg fra annonser i perioden (som Shopify kan spore).'));
+
+dash.draw('salg-tabell', (el) => {
+  const q = dash.data('salg_dager');
+  if (q.status !== 'ok') return labFail(el, q);
+  const t = labEl('table', 'lab-table'); const th = labEl('thead'); const hr = labEl('tr');
+  [['Dag', ''], ['Solgt', ''], ['Ordre', 'hide-m'], ['Hettegensere', 'hide-m'], ['Jeans', 'hide-m'], ['Annonser', 'hide-m'], ['Igjen', '']].forEach(([h, c]) => hr.append(labEl('th', c || null, h))); th.append(hr);
+  const tb = labEl('tbody');
+  const max = d3.max(q.data, (r) => r.kr) || 0;
+  q.data.slice().reverse().forEach((r) => {
+    const tr = labEl('tr', r.kr === max && max > 0 ? 'top' : null);
+    const ig = labEl('td', r.igjen == null ? null : r.igjen >= 0 ? 'lab-good' : 'lab-bad', labKr(r.igjen));
+    tr.append(labEl('td', null, labDag(r.dato)), labEl('td', null, labKr(r.kr)), labEl('td', 'hide-m', labN(r.ordre)), labEl('td', 'hide-m', labN(r.hettegensere)), labEl('td', 'hide-m', labN(r.jeans)), labEl('td', 'hide-m', labKr(r.annonser)), ig);
+    tb.append(tr);
+  });
+  t.append(th, tb); el.replaceChildren(t);
+});
+</script>
+<script>
+(function(){
+  const gate = document.getElementById('gate'), app = document.getElementById('app');
+  const show = (g) => { gate.hidden = !g; app.hidden = g; };
+  const KEY = 'cnblab_key_v1';
+  const b64 = (u8) => btoa(String.fromCharCode.apply(null, Array.from(u8)));
+  const ub64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  let file = null;
+  async function getFile() {
+    if (file) return file;
+    const r = await fetch('data.enc?t=' + Date.now(), {cache: 'no-store'});
+    if (!r.ok) throw new Error('Fant ikke tallene (' + r.status + ')');
+    file = new Uint8Array(await r.arrayBuffer());
+    return file;
+  }
+  async function deriveRaw(pass, salt) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256'}, base, 256);
+    return new Uint8Array(bits);
+  }
+  async function decrypt(raw, buf) {
+    const iv = buf.slice(16, 28), ct = buf.slice(28);
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv}, key, ct);
+    const ds = new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return JSON.parse(await new Response(ds).text());
+  }
+  function open(bundle) {
+    show(false);
+    const st = document.getElementById('stamp'); if (st && bundle.laget) st.textContent = 'Oppdatert ' + bundle.laget;
+    window.cnbLabLoad(bundle);
+  }
+  function gateHtml(msg, err) {
+    gate.innerHTML = '';
+    const h = document.createElement('h1'); h.textContent = 'CNB Labs';
+    const p = document.createElement('p'); p.textContent = 'Skriv inn koden for å åpne. Du trenger den bare første gang på hver telefon eller PC.';
+    const l = document.createElement('label'); l.textContent = 'Kode'; l.htmlFor = 'kode';
+    const i = document.createElement('input'); i.id = 'kode'; i.type = 'password'; i.autocomplete = 'current-password'; i.autocapitalize = 'off';
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Åpne';
+    gate.append(h, p, l, i, b);
+    if (msg) { const m = document.createElement('div'); m.className = 'msg' + (err ? ' err' : ''); m.textContent = msg; gate.append(m); }
+    const go = async () => {
+      const pass = i.value.trim(); if (!pass) return;
+      b.disabled = true; b.textContent = 'Åpner …';
+      try {
+        const buf = await getFile();
+        const raw = await deriveRaw(pass, buf.slice(0, 16));
+        const bundle = await decrypt(raw, buf);
+        try { localStorage.setItem(KEY, b64(raw)); } catch (e) {}
+        open(bundle);
+      } catch (e) { gateHtml(e && e.name === 'OperationError' ? 'Feil kode. Prøv igjen.' : 'Noe gikk galt: ' + (e.message || e), true); }
+    };
+    b.addEventListener('click', go); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    show(true); setTimeout(() => i.focus(), 50);
+  }
+  async function start() {
+    let saved = null; try { saved = localStorage.getItem(KEY); } catch (e) {}
+    if (!saved) { gateHtml(); return; }
+    try { open(await decrypt(ub64(saved), await getFile())); }
+    catch (e) { try { localStorage.removeItem(KEY); } catch (x) {} gateHtml(e && e.name === 'OperationError' ? 'Skriv inn koden på nytt.' : 'Fikk ikke hentet tallene: ' + (e.message || e), !(e && e.name === 'OperationError')); }
+  }
+  document.getElementById('logout').addEventListener('click', () => { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); });
+  start();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
