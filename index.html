@@ -149,6 +149,7 @@
  .lab-table .hide-m{display:none}
 }
 
+[hidden]{display:none!important}
 html,body{margin:0;background:#fff}
 body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));-webkit-text-size-adjust:100%}
 .gate{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;color:#111;max-width:400px;margin:12vh auto 0;display:flex;flex-direction:column;gap:14px}
@@ -170,7 +171,7 @@ body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-rig
 <div id="app" hidden>
 <div class="lab">
   <header class="lab-top" id="topp">
-    <div class="lab-logo"><h1 class="lab-title">CNB</h1><small>LAB</small></div>
+    <div class="lab-logo"><h1 class="lab-title">CNB</h1><small>LABS</small></div>
     <div style="display:flex;align-items:center;gap:12px"><span class="lab-stamp" id="stamp"></span><button class="lab-out" id="logout" type="button">Logg ut</button></div>
   </header>
 
@@ -897,10 +898,10 @@ sOne('siste_dag', 'sd-kr', (el, r) => { el.textContent = labKr(r.kr); });
 sOne('siste_dag', 'sd-ordre', (el, r) => { el.textContent = labN(r.ordre); });
 sOne('siste_dag', 'sd-h', (el, r) => { el.textContent = labN(r.hettegensere); });
 sOne('siste_dag', 'sd-j', (el, r) => { el.textContent = labN(r.jeans); });
-sOne('siste_dag', 'sd-igjen', (el, r) => { el.textContent = labKr(r.igjen); el.className = r.igjen == null ? '' : r.igjen >= 0 ? 'lab-good' : 'lab-bad'; });
+sOne('siste_dag', 'sd-igjen', (el, r) => { el.textContent = labKr(r.igjen); el.classList.toggle('lab-good', r.igjen != null && r.igjen >= 0); el.classList.toggle('lab-bad', r.igjen != null && r.igjen < 0); });
 sOne('siste_dag', 'sd-kilder', (el, r) => { el.textContent = 'Kom fra: ' + r.kilder + '. Dagens tall er ikke ferdige før dagen er over.'; });
 sOne('salg_sum', 'ss-kr', (el, r) => { el.textContent = labKr(r.kr); });
-sOne('salg_penger', 'sp-igjen', (el, r) => { el.textContent = labKr(r.igjen); el.className = r.igjen >= 0 ? 'lab-good' : 'lab-bad'; });
+sOne('salg_penger', 'sp-igjen', (el, r) => { el.textContent = labKr(r.igjen); el.classList.toggle('lab-good', r.igjen >= 0); el.classList.toggle('lab-bad', r.igjen < 0); });
 sOne('salg_penger', 'sp-oms', (el, r) => { el.textContent = labKr(r.omsetning); });
 sOne('salg_penger', 'sp-mva', (el, r) => { el.textContent = labKr(r.mva); });
 sOne('salg_penger', 'sp-vare', (el, r) => { el.textContent = labKr(r.varekost); });
