@@ -188,7 +188,14 @@ body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-rig
   <!-- I DAG -->
   <section class="lab-pane" id="idag" data-fane="idag">
     <div class="lab-card lab-hero" id="sist-dag">
-      <p class="lab-k-label" data-draw="sd-label">—</p>
+      <div class="lab-tools" style="margin-bottom:6px"><p class="lab-k-label" data-draw="sd-label" style="margin:0">—</p>
+        <div class="lab-seg" id="dagvalg" role="group" aria-label="Velg dag">
+          <button type="button" data-dv="">Siste dag</button>
+          <button type="button" data-dv="igar">Dagen før</button>
+          <button type="button" data-dv="7">7 dager</button>
+          <button type="button" data-dv="egen">Velg datoer</button>
+        </div></div>
+      <div data-draw="dag-datoer"></div>
       <div class="lab-grid">
         <div><div class="lab-k-val" data-draw="sd-kr" data-source="siste_dag" data-field="kr" data-row="0">—</div><div class="lab-k-sub">solgt</div></div>
         <div><div class="lab-k-val" data-draw="sd-ordre" data-source="siste_dag" data-field="ordre" data-row="0">—</div><div class="lab-k-sub">ordre</div></div>
@@ -372,7 +379,7 @@ body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-rig
 <script>
 (function(){
   const DS = {}; const CALC = {}; const DRAW = {}; const ON = []; let cache = {}; let loaded = false;
-  const DEF = {f: 'alle', fmt: '', s: 'nyest', n: '30', v: '', sp: '30', fra: '', til: ''};
+  const DEF = {f: 'alle', fmt: '', s: 'nyest', n: '30', v: '', sp: '30', fra: '', til: '', dv: '', dfra: '', dtil: ''};
   let P = Object.assign({}, DEF);
   try { Object.assign(P, JSON.parse(localStorage.getItem('cnblab_params') || '{}')); P.v = ''; P.n = '30'; } catch (e) {}
   const get = (id) => {
@@ -881,25 +888,44 @@ dash.calc('salg_kampanjer', {
   fn: (o) => labGroupBy(o.filter((r) => r.kilde === 'TikTok-annonse' || r.kilde === 'Meta-annonse').map((r) => ({...r, kamp: (r.kilde === 'Meta-annonse' ? 'Meta · ' : 'TikTok · ') + (r.kampanje || 'uten navn')})), 'kamp'),
 });
 dash.calc('siste_dag', {
-  title: 'Siste dag med tall',
-  description: 'Den nyeste dagen i ordrelista: solgt (kr), ordre, hettegensere, jeans, de største kildene, og hva som er igjen etter mva, varer, toll, frakt, gebyr og annonser.',
+  title: 'Valgt dag eller periode',
+  description: 'Siste dag med salg, eller dagen/perioden du har valgt: solgt (kr), ordre, hettegensere, jeans, de største kildene, og hva som er igjen etter mva, varer, toll, frakt, gebyr og annonser.',
   inputs: ['ordre', 'dager'],
   fn: (ordre, dager) => {
-    const last = ordre.reduce((a, r) => (r.dato > a ? r.dato : a), ''); const o = ordre.filter((r) => r.dato === last);
-    const dg = dager.find((r) => r.dato === last);
+    const last = ordre.reduce((a, r) => (r.dato > a ? r.dato : a), ''); if (!last) return [];
+    const first = ordre.reduce((a, r) => (!a || r.dato < a ? r.dato : a), '');
+    const p = dash.params(); const iso = /^\d{4}-\d{2}-\d{2}$/;
+    const [y, m, d] = last.split('-').map(Number); const back = (n) => labIso(new Date(Date.UTC(y, m - 1, d - n)));
+    let fra = last, til = last;
+    if (p.dv === 'igar') { fra = til = back(1); }
+    else if (p.dv === '7') { fra = back(6); }
+    else if (p.dv === 'egen') { fra = iso.test(p.dfra || '') ? p.dfra : last; til = iso.test(p.dtil || '') ? p.dtil : fra; if (til < fra) { const t = fra; fra = til; til = t; } }
+    const o = ordre.filter((r) => r.dato >= fra && r.dato <= til);
+    const dg = dager.filter((r) => r.dato >= fra && r.dato <= til);
     const k = labGroupBy(o, 'kilde').slice(0, 3).map((x) => x.navn + ' ' + x.ordre).join(', ');
-    return last ? [{dato: last, kr: Math.round(o.reduce((a, r) => a + Number(r.kr || 0), 0)), ordre: o.length, hettegensere: o.reduce((a, r) => a + Number(r.hettegensere || 0), 0), jeans: o.reduce((a, r) => a + Number(r.jeans || 0), 0), kilder: k, igjen: dg ? Math.round(Number(dg.igjen_etter_annonser ?? dg.igjen_for_annonser)) : null}] : [];
+    const ig = dg.length ? Math.round(dg.reduce((a, r) => a + (Number(r.igjen_etter_annonser ?? r.igjen_for_annonser) || 0), 0)) : null;
+    return [{dato: fra, til, last, first, kr: Math.round(o.reduce((a, r) => a + Number(r.kr || 0), 0)), ordre: o.length, hettegensere: o.reduce((a, r) => a + Number(r.hettegensere || 0), 0), jeans: o.reduce((a, r) => a + Number(r.jeans || 0), 0), kilder: k || 'ingen salg', igjen: ig}];
   },
 });
 
-const sOne = (src, name, fn) => dash.draw(name, (el) => { const q = dash.data(src); if (q.status !== 'ok' || !q.data || !q.data[0]) { if (q.status !== 'loading') el.textContent = '—'; return; } fn(el, q.data[0]); });
-sOne('siste_dag', 'sd-label', (el, r) => { el.textContent = 'Solgt ' + labDag(r.dato); });
+dash.draw('dag-datoer', (el) => {
+  const p = dash.params(); const q = dash.data('siste_dag');
+  if (p.dv !== 'egen' || q.status !== 'ok' || !q.data[0]) { el.replaceChildren(); return; }
+  const r = q.data[0]; const box = labEl('div', 'lab-dates');
+  const mk = (lbl, key, val) => { const l = labEl('label', null, lbl); const i = document.createElement('input'); i.type = 'date'; i.min = r.first; i.max = r.last; i.value = val; i.addEventListener('change', () => { if (i.value && i.validity.valid) dash.setParams({[key]: i.value}); }); l.append(i); return l; };
+  box.append(mk('Fra', 'dfra', r.dato), mk('Til', 'dtil', r.til));
+  el.replaceChildren(box);
+});
+document.querySelectorAll('#dagvalg button').forEach((b) => b.addEventListener('click', () => dash.setParams({dv: b.getAttribute('data-dv')})));
+dash.onData(() => { const dv = ['igar', '7', 'egen'].includes(dash.params().dv) ? dash.params().dv : ''; document.querySelectorAll('#dagvalg button').forEach((b) => { const on = b.getAttribute('data-dv') === dv; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); });
+
+sOne('siste_dag', 'sd-label', (el, r) => { el.textContent = 'Solgt ' + (r.dato === r.til ? labDag(r.dato) : labDag(r.dato) + ' – ' + labDag(r.til)); });
 sOne('siste_dag', 'sd-kr', (el, r) => { el.textContent = labKr(r.kr); });
 sOne('siste_dag', 'sd-ordre', (el, r) => { el.textContent = labN(r.ordre); });
 sOne('siste_dag', 'sd-h', (el, r) => { el.textContent = labN(r.hettegensere); });
 sOne('siste_dag', 'sd-j', (el, r) => { el.textContent = labN(r.jeans); });
 sOne('siste_dag', 'sd-igjen', (el, r) => { el.textContent = labKr(r.igjen); el.classList.toggle('lab-good', r.igjen != null && r.igjen >= 0); el.classList.toggle('lab-bad', r.igjen != null && r.igjen < 0); });
-sOne('siste_dag', 'sd-kilder', (el, r) => { el.textContent = 'Kom fra: ' + r.kilder + '. Dagens tall er ikke ferdige før dagen er over.'; });
+sOne('siste_dag', 'sd-kilder', (el, r) => { el.textContent = 'Kom fra: ' + r.kilder + '.' + (r.til === r.last ? ' Dagens tall er ikke ferdige før dagen er over.' : ''); });
 sOne('salg_sum', 'ss-kr', (el, r) => { el.textContent = labKr(r.kr); });
 sOne('salg_penger', 'sp-igjen', (el, r) => { el.textContent = labKr(r.igjen); el.classList.toggle('lab-good', r.igjen >= 0); el.classList.toggle('lab-bad', r.igjen < 0); });
 sOne('salg_penger', 'sp-oms', (el, r) => { el.textContent = labKr(r.omsetning); });
