@@ -919,6 +919,7 @@ dash.draw('dag-datoer', (el) => {
 document.querySelectorAll('#dagvalg button').forEach((b) => b.addEventListener('click', () => dash.setParams({dv: b.getAttribute('data-dv')})));
 dash.onData(() => { const dv = ['igar', '7', 'egen'].includes(dash.params().dv) ? dash.params().dv : ''; document.querySelectorAll('#dagvalg button').forEach((b) => { const on = b.getAttribute('data-dv') === dv; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); });
 
+const sOne = (src, name, fn) => dash.draw(name, (el) => { const q = dash.data(src); if (q.status !== 'ok' || !q.data || !q.data[0]) { if (q.status !== 'loading') el.textContent = '—'; return; } fn(el, q.data[0]); });
 sOne('siste_dag', 'sd-label', (el, r) => { el.textContent = 'Solgt ' + (r.dato === r.til ? labDag(r.dato) : labDag(r.dato) + ' – ' + labDag(r.til)); });
 sOne('siste_dag', 'sd-kr', (el, r) => { el.textContent = labKr(r.kr); });
 sOne('siste_dag', 'sd-ordre', (el, r) => { el.textContent = labN(r.ordre); });
