@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CNB Annonser</title>
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CNB Annonser">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--ink:#111;--mute:#6b6b6b;--line:#e6e6e6;--soft:#f6f6f6;--ok:#1d7a3a;--bad:#c4302b;--warn:#a86400}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;background:#fff;color:var(--ink);font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:14px 0}
+.logo b{display:block;font-size:28px;font-weight:800;line-height:1}.logo small{font-size:10px;font-weight:700;letter-spacing:.22em;color:var(--mute)}
+.top-r{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--mute)}
+.btn-o{font:inherit;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;background:none;border:1px solid var(--line);padding:8px 10px;cursor:pointer;color:var(--mute)}
+h2{font-size:19px;font-weight:800;margin:0 0 6px}.hint{font-size:14px;color:var(--mute);line-height:1.5;margin:0 0 14px}
+.card{border:1px solid var(--line);padding:20px}.hero{border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
+.k-l{font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);margin:0 0 8px}
+.k-v{font-size:30px;font-weight:800;line-height:1.05;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.k-s{font-size:13px;color:var(--mute);margin-top:6px;line-height:1.45}
+.good{color:var(--ok)}.bad{color:var(--bad)}.wait{color:var(--warn)}
+.verdict{font-size:20px;font-weight:800;margin:0 0 6px}
+.seg{display:inline-flex;border:1px solid var(--ink);flex-wrap:wrap}
+.seg button{font:inherit;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;border:0;border-right:1px solid var(--ink);background:#fff;padding:9px 12px;cursor:pointer}
+.seg button:last-child{border-right:0}.seg button.on{background:var(--ink);color:#fff}
+.row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .n{font-size:15px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .nums{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.row .nums b{color:var(--ink)}
+.row .why{grid-column:1/-1;font-size:13px;line-height:1.5;color:#333}
+.badge{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;padding:4px 8px;border:1px solid currentColor;white-space:nowrap;align-self:start}
+.chip{display:inline-block;font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;padding:3px 6px;border:1px solid var(--line);color:var(--mute);margin-right:6px}
+.steps{margin:0;padding-left:20px;font-size:15px;line-height:1.6}.steps li{margin-bottom:8px}
+.ask{border:1px solid var(--ink);padding:14px;font-size:14px;line-height:1.5;margin-top:10px}
+.ask code{background:var(--soft);padding:2px 6px;font-size:14px}
+.rules{font-size:14px;line-height:1.6;margin:0;padding-left:20px}
+.empty{font-size:14px;color:var(--mute)}
+.gate{max-width:400px;margin:12vh auto 0;display:flex;flex-direction:column;gap:14px}
+.gate h1{font-size:30px;font-weight:800;margin:0}.gate p{margin:0;color:var(--mute);font-size:15px;line-height:1.5}
+.gate label{font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin-top:10px}
+.gate input{font:inherit;font-size:16px;padding:14px;border:1px solid #ddd;border-radius:0}
+.gate button{font:inherit;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;padding:16px;border:0;background:#111;color:#fff;cursor:pointer}
+.gate .msg{font-size:14px;border-left:2px solid #111;padding-left:10px}.gate .err{border-color:var(--bad);color:var(--bad)}
+@media (max-width:640px){.k-v{font-size:24px}.card{padding:16px}}
+</style>
+</head>
+<body>
+<div class="gate" id="gate" hidden></div>
+<div class="wrap" id="app" hidden>
+  <header><div class="logo"><b>CNB</b><small>ANNONSER</small></div><div class="top-r"><span id="stamp"></span><button class="btn-o" id="logout" type="button">Logg ut</button></div></header>
+
+  <section class="card hero" id="status"></section>
+  <section>
+    <div class="seg" id="periode"><button data-p="7">7 dager</button><button data-p="14">14 dager</button><button data-p="30">30 dager</button></div>
+  </section>
+  <section class="grid" id="kpi"></section>
+  <section class="card" id="venter"></section>
+  <section class="card" id="kamp"></section>
+  <section class="card" id="nye"></section>
+  <section class="card" id="logg"></section>
+  <section class="card" id="regler"></section>
+</div>
+<script>
+// ---- regler (endres her) ----
+const BE = {TikTok: 3.2, Meta: 4.9};   // ROAS der annonsen går i null etter mva, varer, toll, frakt, gebyr (Meta: + 10 % til partneren)
+const MIN_TEST = 400;                    // kr brukt før en kampanje vurderes
+const AV_UTEN_SALG = 450;                // kr brukt uten kjøp -> skru av
+const SKALER = 1.3;                      // ROAS over 1,3 × grensen + minst 3 kjøp -> foreslå mer budsjett
+
+const nf = (v) => v == null || isNaN(v) ? '—' : new Intl.NumberFormat('nb-NO', {maximumFractionDigits: 0}).format(v);
+const kr = (v) => v == null || isNaN(v) ? '—' : nf(Math.round(v)) + ' kr';
+const dec = (v, d = 1) => v == null || isNaN(v) ? '—' : String(Math.round(v * 10 ** d) / 10 ** d).replace('.', ',');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+let B = null; let P = 7; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
+
+function dom(c) {
+  const bud = c.budsjett ? kr(c.budsjett) + '/dag' : null;
+  const be = BE[c.plattform] || 3.2;
+  const aktiv = /active|aktiv/i.test(c.status || '');
+  const roas = c.roas;
+  if (!aktiv) return {k: 'Av', cls: '', why: 'Står av.'};
+  if ((c.brukt || 0) < MIN_TEST) return {k: 'Vent', cls: 'wait', why: `Har brukt ${kr(c.brukt)}. Vurderes når den har brukt ${kr(MIN_TEST)}.`};
+  if (!c.kjop && c.brukt >= AV_UTEN_SALG) return {k: 'Skru av', cls: 'bad', auto: true, why: `${kr(c.brukt)} brukt uten ett eneste kjøp.`};
+  if (roas != null && roas > 0) {
+    if (roas < be * 0.5 && c.brukt >= 1000) return {k: 'Skru av', cls: 'bad', auto: true, why: `ROAS ${dec(roas, 2)} er under halvparten av grensen (${dec(be)}).`};
+    if (roas >= be * SKALER && (c.kjop || 0) >= 3) return {k: 'Skaler', cls: 'good', ask: true, why: `ROAS ${dec(roas, 2)}, over grensen ${dec(be)}. Foreslår +20 % budsjett${bud ? ' (fra ' + bud + ')' : ''}.`};
+    if (roas >= be) return {k: 'Vinner', cls: 'good', why: `ROAS ${dec(roas, 2)} er over grensen ${dec(be)}. La den gå.`};
+    return {k: 'Følg med', cls: 'wait', why: `ROAS ${dec(roas, 2)} er under grensen ${dec(be)}. Gi den noen dager, eller bytt video.`};
+  }
+  const cpa = c.kjop ? c.brukt / c.kjop : null;
+  return {k: 'Følg med', cls: 'wait', why: cpa ? `${c.kjop} kjøp, ${kr(cpa)} per kjøp. Meta viser ikke ROAS her, sjekk salg i Shopify.` : 'For lite data.'};
+}
+
+function render() {
+  const d = B.dager || []; const last = d.reduce((a, r) => r.dato > a ? r.dato : a, '');
+  const [y, m, dd] = last.split('-').map(Number); const fra = new Date(Date.UTC(y, m - 1, dd - (P - 1))).toISOString().slice(0, 10);
+  const s = d.filter((r) => r.dato >= fra && r.dato <= last);
+  const sum = (k) => s.reduce((a, r) => a + (Number(r[k]) || 0), 0);
+  const oms = sum('omsetning'), ann = sum('annonser'), tt = sum('tiktok_annonser'), me = sum('meta_annonser'), igjen = sum('igjen_etter_annonser');
+  const mer = ann ? oms / ann : null;
+  document.querySelectorAll('#periode button').forEach((b) => b.classList.toggle('on', Number(b.dataset.p) === P));
+  // status
+  let v, txt;
+  if (mer == null) { v = 'Ingen annonsekost i perioden'; txt = ''; }
+  else if (mer >= 6 && igjen > 0) { v = 'Klar for å skalere'; txt = `Hver annonsekrone gir ${dec(mer)} kr i salg totalt. Øk budsjettet på vinnerne med maks 20 % om dagen, og test 5–10 nye videoer i uka.`; }
+  else if (mer >= 4.5 && igjen > 0) { v = 'Tjener penger, skaler forsiktig'; txt = `Salg per annonsekrone er ${dec(mer)}. Skru av taperne først, og øk bare budsjettet på det som er over grensen.`; }
+  else { v = 'Ikke skaler nå'; txt = `Salg per annonsekrone er bare ${dec(mer)}. Kutt tapere og test nye videoer før dere bruker mer.`; }
+  document.getElementById('status').innerHTML = `<p class="k-l">Siste ${P} dager</p><p class="verdict ${mer >= 4.5 && igjen > 0 ? 'good' : 'bad'}">${esc(v)}</p><p class="k-s" style="margin:0">${esc(txt)}</p>`;
+  document.getElementById('kpi').innerHTML = [
+    ['Annonser', kr(ann), `TikTok ${kr(tt)} · Meta ${kr(me)}`],
+    ['Salg (Shopify)', kr(oms), 'etter returer'],
+    ['Salg per annonsekrone', dec(mer), 'MER: alt salg delt på alle annonser'],
+    ['Igjen etter alt', kr(igjen), 'etter mva, varer, frakt, gebyr og annonser'],
+  ].map(([l, v2, sub]) => `<div class="card"><p class="k-l">${l}</p><div class="k-v ${l === 'Igjen etter alt' ? (igjen >= 0 ? 'good' : 'bad') : ''}">${v2}</div><div class="k-s">${sub}</div></div>`).join('');
+  // kampanjer
+  const K = (B.kamp7 || []).map((c) => ({...c, d: dom(c)}));
+  const per = B.kamp7_periode ? `${B.kamp7_periode.fra} – ${B.kamp7_periode.til}` : 'siste 7 dager';
+  const ask = K.filter((c) => c.d.ask), av = K.filter((c) => c.d.auto);
+  document.getElementById('venter').innerHTML = `<h2>Venter på deg</h2>` + (ask.length ? `<p class="hint">Dette gjør jeg ikke uten at du sier ja.</p>` + ask.map((c, i) => `<div class="row"><span class="n">${i + 1}. ${esc(c.plattform)} · ${esc(c.navn)}</span><span class="badge good">Skaler</span><span class="why">${esc(c.d.why)}</span></div>`).join('') + `<div class="ask">Vil du godkjenne? Skriv til Claude: <code>godkjenn ${ask.map((c, i) => i + 1).join(', ')}</code></div>` : `<p class="empty">Ingenting akkurat nå. Når en kampanje er klar for mer budsjett, dukker den opp her.</p>`);
+  const order = {'Skru av': 0, 'Skaler': 1, 'Vinner': 2, 'Følg med': 3, 'Vent': 4, 'Av': 5};
+  const rows = K.filter((c) => c.d.k !== 'Av' || c.brukt > 0).sort((a, b) => (order[a.d.k] - order[b.d.k]) || (b.brukt - a.brukt));
+  document.getElementById('kamp').innerHTML = `<h2>Kampanjer</h2><p class="hint">${esc(per)}. ROAS er det TikTok selv måler. Grensen for å tjene penger er ${dec(BE.TikTok)} på TikTok og ${dec(BE.Meta)} på Meta.</p>` +
+    (rows.length ? rows.map((c) => `<div class="row"><span class="n"><span class="chip">${esc(c.plattform)}</span>${esc(c.navn)}</span><span class="badge ${c.d.cls}">${esc(c.d.k)}</span>
+      <span class="nums"><span>Brukt <b>${kr(c.brukt)}</b></span><span>Kjøp <b>${nf(c.kjop)}</b></span><span>ROAS <b>${dec(c.roas, 2)}</b></span><span>Per kjøp <b>${c.kjop ? kr(c.brukt / c.kjop) : '—'}</b></span>${c.ctr ? `<span>Klikk <b>${esc(c.ctr)}</b></span>` : ''}${c.budsjett ? `<span>Budsjett <b>${kr(c.budsjett)}/dag</b></span>` : ''}</span>
+      <span class="why">${esc(c.d.why)}</span></div>`).join('') : '<p class="empty">Ingen kampanjer ennå.</p>');
+  document.getElementById('nye').innerHTML = `<h2>Lag nye annonser</h2><p class="hint">Du lager videoene. Jeg lager annonsene.</p>
+    <ol class="steps"><li>Legg videoene i mappen <b>CNB Annonser</b> på PC-en (i Dokumenter). Gjerne 5–30 stykker.</li><li>Skriv til Claude: <b>«lag annonser»</b>.</li><li>Jeg lager én test per video på TikTok og Meta, med ${kr(150)} om dagen hver, og viser deg lista.</li><li>Du svarer <b>«publiser»</b>. Ingenting går live før det.</li></ol>
+    <div class="ask">Etter 3–4 dager skrur jeg av de som ikke selger, og foreslår å flytte pengene til vinnerne.</div>`;
+  const T = B.tiltak || [];
+  document.getElementById('logg').innerHTML = `<h2>Skrudd av automatisk</h2>` + (T.length ? T.slice(0, 30).map((t) => `<div class="row"><span class="n"><span class="chip">${esc(t.plattform)}</span>${esc(t.navn)}</span><span class="badge bad">${esc(t.hva)}</span><span class="why">${esc(t.tid)} · ${esc(t.hvorfor)}</span></div>`).join('') : `<p class="empty">Ingenting er skrudd av ennå.${av.length ? ' ' + av.length + ' kampanje(r) står på lista og skrus av ved neste sjekk.' : ''}</p>`);
+  document.getElementById('regler').innerHTML = `<h2>Reglene</h2><ul class="rules">
+    <li>En kampanje får bruke ${kr(MIN_TEST)} før den vurderes.</li>
+    <li><b>Skrus av automatisk</b> hvis den har brukt ${kr(AV_UTEN_SALG)} uten kjøp, eller ROAS er under halvparten av grensen etter ${kr(1000)}.</li>
+    <li><b>Mer budsjett</b> foreslås når ROAS er over ${dec(SKALER)} × grensen og den har minst 3 kjøp. Maks +20 % om gangen. Det skjer bare når du sier ja.</li>
+    <li>Nye annonser går aldri live før du har sagt «publiser».</li>
+    <li>Sjekkes flere ganger om dagen når PC-en er på.</li></ul>`;
+}
+document.querySelectorAll('#periode button').forEach((b) => b.addEventListener('click', () => { P = Number(b.dataset.p); try { localStorage.setItem('cnbads_p', P); } catch (e) {} render(); }));
+
+// ---- lås (samme kode som CNB Labs) ----
+(function () {
+  const gate = document.getElementById('gate'), app = document.getElementById('app');
+  const show = (g) => { gate.hidden = !g; app.hidden = g; };
+  const KEY = 'cnblab_key_v1';
+  const b64 = (u8) => btoa(String.fromCharCode.apply(null, Array.from(u8)));
+  const ub64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  let file = null;
+  async function getFile() { if (file) return file; const r = await fetch('../data.enc?t=' + Date.now(), {cache: 'no-store'}); if (!r.ok) throw new Error('Fant ikke tallene (' + r.status + ')'); return (file = new Uint8Array(await r.arrayBuffer())); }
+  async function deriveRaw(pass, salt) { const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256'}, base, 256)); }
+  async function decrypt(raw, buf) { const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']); const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: buf.slice(16, 28)}, key, buf.slice(28)); return JSON.parse(await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text()); }
+  function open(b) { B = b; show(false); document.getElementById('stamp').textContent = 'Oppdatert ' + (b.kilder && b.kilder.annonser ? b.kilder.annonser : b.laget); render(); }
+  function gateHtml(msg, err) {
+    gate.innerHTML = '<h1>CNB Annonser</h1><p>Skriv inn koden. Det er den samme som til CNB Labs.</p><label for="kode">Kode</label><input id="kode" type="password" autocomplete="current-password" autocapitalize="off"><button type="button">Åpne</button>' + (msg ? `<div class="msg ${err ? 'err' : ''}">${esc(msg)}</div>` : '');
+    const i = gate.querySelector('input'), b = gate.querySelector('button');
+    const go = async () => { const pass = i.value.trim(); if (!pass) return; b.disabled = true; b.textContent = 'Åpner …';
+      try { const buf = await getFile(); const raw = await deriveRaw(pass, buf.slice(0, 16)); const bundle = await decrypt(raw, buf); try { localStorage.setItem(KEY, b64(raw)); } catch (e) {} open(bundle); }
+      catch (e) { gateHtml(e && e.name === 'OperationError' ? 'Feil kode. Prøv igjen.' : 'Noe gikk galt: ' + (e.message || e), true); } };
+    b.addEventListener('click', go); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); show(true); setTimeout(() => i.focus(), 50);
+  }
+  (async () => { let saved = null; try { saved = localStorage.getItem(KEY); } catch (e) {} if (!saved) return gateHtml();
+    try { open(await decrypt(ub64(saved), await getFile())); } catch (e) { try { localStorage.removeItem(KEY); } catch (x) {} gateHtml('Skriv inn koden på nytt.'); } })();
+  document.getElementById('logout').addEventListener('click', () => { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
