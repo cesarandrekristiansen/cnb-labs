@@ -559,7 +559,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       let kid = await getKv("test_kampanje");
       if (kid) { const finnes = (await spGet("/smart_plus/campaign/get/")).find((c: any) => c.campaign_id === kid); if (!finnes) kid = null; }
       if (!kid) {
-        const r = await tt("/smart_plus/campaign/create/", null, { advertiser_id: ADV, request_id: rid(), objective_type: "WEB_CONVERSIONS", sales_destination: "WEBSITE", campaign_name: "CNB Test (autopilot)", budget_mode: "BUDGET_MODE_INFINITE", smart_plus_adgroup_mode: "MULTIPLE", operation_status: "ENABLE" });
+        const r = await tt("/smart_plus/campaign/create/", null, { advertiser_id: ADV, request_id: rid(), objective_type: "WEB_CONVERSIONS", sales_destination: "WEBSITE", campaign_name: "CNB Test (autopilot)", budget_optimize_on: false, budget_mode: "BUDGET_MODE_INFINITE", smart_plus_adgroup_mode: "MULTIPLE", operation_status: "ENABLE" });
         kid = String(r.campaign_id); await setKv("test_kampanje", kid);
       }
       const skip = new Set(["adgroup_id", "adgroup_name", "campaign_id", "campaign_name", "create_time", "modify_time", "secondary_status", "operation_status", "budget", "schedule_start_time", "schedule_end_time", "min_budget", "advertiser_id"]);
