@@ -570,7 +570,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       for (const c of plan.celler) {
         const ts: any = { ...(mg.targeting_spec || {}), location_ids: [c.lokasjon], gender: c.kjonn || "GENDER_MALE" };
         if (c.modus === "MANUAL") ts.age_groups = c.alder; else delete ts.age_groups;
-        const g = await tt("/smart_plus/adgroup/create/", null, rens({ ...base, advertiser_id: ADV, request_id: rid(), campaign_id: kid, adgroup_name: `${dato} · ${c.navn}`, operation_status: "ENABLE", budget_mode: "BUDGET_MODE_DYNAMIC_DAILY_BUDGET", budget: c.budsjett, schedule_type: "SCHEDULE_FROM_NOW", schedule_start_time: new Date(Date.now() + 5 * 60e3).toISOString().slice(0, 19).replace("T", " "), targeting_optimization_mode: c.modus, suggestion_audience_enabled: c.modus === "AUTOMATIC" ? false : undefined, targeting_spec: ts }));
+        const g = await tt("/smart_plus/adgroup/create/", null, rens({ ...base, advertiser_id: ADV, request_id: rid(), campaign_id: kid, adgroup_name: `${dato} · ${c.navn}`, operation_status: "ENABLE", budget_mode: "BUDGET_MODE_DYNAMIC_DAILY_BUDGET", budget: c.budsjett, schedule_type: "SCHEDULE_FROM_NOW", schedule_start_time: new Date(Date.now() + 5 * 60e3).toISOString().slice(0, 19).replace("T", " "), placement_type: "PLACEMENT_TYPE_NORMAL", placements: ["PLACEMENT_TIKTOK"], targeting_optimization_mode: c.modus, suggestion_audience_enabled: c.modus === "AUTOMATIC" ? false : undefined, targeting_spec: ts }));
         const gid = String(g.adgroup_id);
         const id0 = ma.creative_list?.[0]?.creative_info || {};
         const ident: any = { identity_id: ma.ad_configuration?.identity_id || id0.identity_id, identity_type: ma.ad_configuration?.identity_type || id0.identity_type };
