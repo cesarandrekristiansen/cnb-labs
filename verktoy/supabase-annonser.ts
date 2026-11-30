@@ -116,7 +116,7 @@ async function tekstTilLand(tekster: string[], land: string) {
   const SPR: Record<string, [string, string]> = { SE: ["svensk", "svenske"], DK: ["dansk", "danske"], FI: ["finsk", "finne"], DE: ["tysk", "tysker"], AT: ["tysk (østerriksk)", "østerriker"], CH: ["tysk (sveitsisk)", "sveitser"], NL: ["nederlandsk", "nederlender"], BE: ["nederlandsk (flamsk)", "belgier"], FR: ["fransk", "franskmann"], GB: ["britisk engelsk", "brite"], IE: ["engelsk", "irlender"], US: ["amerikansk engelsk", "amerikaner"] };
   const sprak = SPR[land]?.[0] || "";
   if (!key || !sprak || !tekster.length) return tekster;
-  const prompt = `Her er 5 TikTok-annonsetekster på norsk for klesmerket CNB. Skriv dem om til naturlig, muntlig ${sprak}, sånn en ung ${SPR[land][1]} på 20 ville skrevet det som caption. Ikke ordrett oversettelse. Behold tonen (små bokstaver, litt slang, ingen reklamespråk, ingen tankestrek). Fjern priser i norske kroner (skriv om setningen uten pris). Rabattkoden CNB10 kan stå. Maks 90 tegn hver.
+  const prompt = `Her er 5 TikTok-annonsetekster på norsk for klesmerket CNB. Skriv dem om til naturlig, muntlig ${sprak}, sånn en ung ${SPR[land][1]} på 20 ville skrevet det som caption. Ikke ordrett oversettelse. Behold tonen (små bokstaver, litt slang, ingen reklamespråk, ingen tankestrek). Fjern priser i norske kroner (skriv om setningen uten pris). Behold «10 %» og at det ikke trengs kode. Maks 90 tegn hver.
 Tekstene: ${JSON.stringify(tekster)}
 Svar KUN med JSON: {"tekster":["...","...","...","...","..."]}`;
   try {
@@ -427,7 +427,7 @@ ${html}`;
       const tidligere = (ma?.ad_text_list || []).map((x: any) => x.ad_text);
       const tagg = JSON.parse((await getKv("tagger")) || "{}");
       const vidInfo = (b.videoer || []).map((v: any) => tagg[v.video_id] ? `${tagg[v.video_id].type}, ${tagg[v.video_id].produkt}, ${tagg[v.video_id].personer} pers, ${tagg[v.video_id].lys}` : v.navn);
-      const prompt = `Du skriver bildetekster til TikTok-annonser for CNB (Cesar Noir Blix), et lite norsk klesmerke drevet av to unge gutter. Produkter: slim bootcut selvedge-jeans (14,7 oz, 1329 kr) og hettegensere (1049 kr). Kunder: norske gutter 18–34, også jenter som kjøper til kjæresten. Rabattkode: CNB10 (10 %).
+      const prompt = `Du skriver bildetekster til TikTok-annonser for CNB (Cesar Noir Blix), et lite norsk klesmerke drevet av to unge gutter. Produkter: slim bootcut selvedge-jeans (14,7 oz, 1329 kr, 1196 kr etter rabatt) og hettegensere (slitt med vilje for en røff vintage-look, 1049 kr, 944 kr etter rabatt). Kunder: norske gutter 18–34, også jenter som kjøper til kjæresten. Akkurat nå får alle 10 % på alt, trukket automatisk i kassen uten kode. Det er bare noen få av hver størrelse.
 
 Tankene til eieren om disse videoene:
 """${String(b.tanker || "").slice(0, 1500)}"""
@@ -447,8 +447,9 @@ Slik gjør klesmerker som lykkes (annonser som har gått i måneder):
 - Konkret og litt personlig: «vi», «jeg», «kompisen min», «mamma spurte». Ekte detaljer slår adjektiver.
 - Kort. Helst 25–70 tegn. Muntlig norsk, gjerne små bokstaver, gjerne litt slang (lowkey, ass, bro, sykt) men ikke overdriv.
 - Passer til videoen uten å gjenta teksten som allerede står i videoen.
+- EIEREN VIL HA: FOMO og 10 %-rabatten. Minst 3 av 5 tekster skal nevne 10 % (ingen kode), og flere skal gi følelsen av at det kan bli for sent (få i hver størrelse, størrelsen din kan bli borte, når den er utsolgt er den utsolgt). Ikke si at rabatten slutter på en dato eller at noe er utsolgt hvis du ikke har fått det oppgitt.
 
-ALDRI bruk: «oppgrader», «perfekt», «tidløs», «eleganse», «garderobe», «opplev», «møt», «din tur», «nå er det», «kvalitet som», «laget for deg», «stil og komfort», tankestrek (– eller —), kolon i midten av setningen, tre ting på rad, utropstegn mer enn én gang, hashtags, falske frister, «utsolgt», eller tall og anmeldelser du ikke har fått oppgitt.
+ALDRI bruk: «oppgrader», «perfekt», «tidløs», «eleganse», «garderobe», «opplev», «møt», «din tur», «nå er det», «kvalitet som», «laget for deg», «stil og komfort», tankestrek (– eller —), kolon i midten av setningen, tre ting på rad, utropstegn mer enn én gang, hashtags, falske datoer eller frister, eller tall og anmeldelser du ikke har fått oppgitt.
 Maks én emoji, og bare hvis den er naturlig. Maks 90 tegn.
 
 Eksempler på tonen (ikke kopier):
@@ -457,8 +458,9 @@ bra: «kompisen spurte hvor jeg fikk jeansen fra. dette er svaret»
 dårlig: «Opplev komforten i vår nye hettegenser. Perfekt til høsten.»
 bra: «vil heller fryse enn å gå i dunjakke, men denne hettegenseren hjelper»
 bra: «trodde ikke 1300 kr for jeans var verdt det. tok feil»
+bra (eieren likte disse): «10 % av alt akkurat nå. det er bare noen få i hver størrelse, så ikke vent» · «944 kr for hettegenseren etter 10 %. ikke vent til størrelsen din er borte» · «slitt med vilje, ser ut som du har hatt den i årevis. 10 % av nå» · «kompisen din kommer til å spørre hvor du fikk den. ta den med 10 % før den er borte» · «10 % på alt, ingen kode. når den er utsolgt, er den utsolgt»
 
-Skriv 5 tekster som er HELT forskjellige fra hverandre (innvending, problem, påstand, kompis/sosialt, fri). Les dem høyt i hodet. Høres en av dem ut som reklame eller som en AI, skriv den om.
+Skriv 5 tekster som er HELT forskjellige fra hverandre (knapphet/FOMO, pris etter 10 %, produktdetalj, kompis/sosialt, ingen kode). Ikke skriv at andre plagg «ser slitt ut» som noe negativt, siden hettegenseren vår er slitt med vilje. Les dem høyt i hodet. Høres en av dem ut som reklame eller som en AI, skriv den om.
 Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setning om hva du gikk for"}`;
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
