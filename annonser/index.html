@@ -151,7 +151,7 @@ function renderAuto() {
 function renderListe() {
   const el = document.getElementById('liste');
   if (!LISTE) { el.innerHTML = `<h2>Mandagsliste</h2><p class="empty">Den første lista kommer mandag morgen. Den bygger på hvilke videoer som har gitt mest fortjeneste.</p>`; return; }
-  el.innerHTML = `<h2>Lag disse videoene</h2><p class="hint">Laget ${new Date(LISTE.laget).toLocaleDateString('nb-NO')}. ${esc(LISTE.intro || '')}</p>` + (LISTE.ideer || []).map((x, n) => `<div class="idé"><b>${n + 1}. ${esc(x.tittel)}</b><br>${esc(x.hvordan || '')}${x.hvorfor ? `<br><span class="k-s">${esc(x.hvorfor)}</span>` : ''}</div>`).join('');
+  el.innerHTML = `<h2>Lag disse videoene</h2><p class="hint">Laget ${new Date(LISTE.laget).toLocaleDateString('nb-NO')}. ${esc(LISTE.intro || '')}</p>` + (LISTE.ideer || []).map((x, n) => `<div class="idé"><b>${n + 1}. ${esc(x.tittel)}</b><br>${esc(x.hvordan || '')}${x.hvorfor ? `<br><span class="k-s">${esc(x.hvorfor)}</span>` : ''}</div>`).join('') + ((LISTE.laerdom || []).length ? `<h2 style="margin-top:18px">Det vi har lært</h2><p class="hint">Oppdateres hver mandag. Nyeste først.</p>` + LISTE.laerdom.slice(0, 15).map((l) => `<div class="idé">${esc(l.uke ? l.uke + ': ' : '')}${esc(l.tekst)}</div>`).join('') : '');
 }
 function renderBeste() {
   const el = document.getElementById('beste');
