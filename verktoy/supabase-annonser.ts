@@ -365,6 +365,30 @@ Deno.serve(async (req) => {
       for (let i = 0; i < ids.length; i += 60) { const inf = await tt("/file/video/ad/info/", { advertiser_id: ADV, video_ids: ids.slice(i, i + 60) }); for (const v of inf.list || []) ut[v.video_id] = v.video_cover_url || v.preview_url || ""; }
       return json({ omslag: ut });
     }
+    if (hva === "organisk_uri") {
+      // Kobling fra TikTok sin fil-ID (v24044…) til innlegget og hvor bra det gikk organisk.
+      const k = JSON.parse((await getKv("organisk_uri")) || "{}");
+      if (b.sett) { Object.assign(k, b.sett); await setKv("organisk_uri", JSON.stringify(k)); await setKv("organisk_uri_sist", new Date().toISOString()); }
+      return json({ antall: Object.keys(k).length, sist: await getKv("organisk_uri_sist") });
+    }
+    if (hva === "ranger") {
+      // Rangerer filer etter hvor bra samme video gikk organisk på TikTok. Ukjente havner sist.
+      const k = JSON.parse((await getKv("organisk_uri")) || "{}");
+      const ids = Object.values(k).map((x: any) => String(x.id));
+      const org: Record<string, any> = {};
+      for (let i = 0; i < ids.length; i += 200) { const { data } = await db.from("annonse_organisk").select("id,data").in("id", ids.slice(i, i + 200)); for (const r of data || []) org[r.id] = r.data; }
+      const alle = Object.values(k).map((x: any) => Number(x.views) || 0).sort((a, c) => a - c);
+      const median = alle.length ? alle[Math.floor(alle.length / 2)] || 1 : 1;
+      const ut = (b.navn || []).map((n: string, i: number) => {
+        const base = String(n).replace(/^\d+-/, "").replace(/\.[^.]+$/, "");
+        const hit = k[base];
+        if (!hit) return { navn: n, i, kjent: false, score: -1, hvorfor: "Fant ikke videoen på TikTok-profilen" };
+        const o = org[String(hit.id)] || {};
+        const score = Number(o.ganger_vanlig) || (Number(hit.views) || 0) / median;
+        return { navn: n, i, kjent: true, score: Math.round(score * 100) / 100, views: hit.views, hold_2s: o.hold_2s ?? null, hvorfor: `${Number(hit.views).toLocaleString("nb-NO")} visninger (${(Math.round(score * 10) / 10).toString().replace(".", ",")}x vanlig)` };
+      }).sort((a: any, c: any) => c.score - a.score || a.i - c.i);
+      return json({ rangert: ut });
+    }
     if (hva === "husk_videoer") {
       const k = JSON.parse((await getKv("videoer_lastet")) || "{}");
       if (b.sett) { Object.assign(k, b.sett); await setKv("videoer_lastet", JSON.stringify(k)); }
