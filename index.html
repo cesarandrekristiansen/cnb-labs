@@ -382,15 +382,10 @@ body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-rig
       </div>
     </div>
     <div class="lab-grid">
-      <div class="lab-card"><p class="lab-k-label">Venter på svar</p><div class="lab-k-val" data-draw="ks-apne">—</div><div class="lab-k-sub">kunder som venter nå</div></div>
+      <div class="lab-card"><p class="lab-k-label">Kundemail</p><div class="lab-k-val" data-draw="ks-alle-n">—</div><div class="lab-k-sub">saker i perioden</div></div>
       <div class="lab-card"><p class="lab-k-label">Returer og bytter</p><div class="lab-k-val" data-draw="ks-antall">—</div><div class="lab-k-sub" data-draw="ks-antall-sub">—</div></div>
       <div class="lab-card"><p class="lab-k-label">Av alle ordre</p><div class="lab-k-val" data-draw="ks-andel">—</div><div class="lab-k-sub" data-draw="ks-andel-sub">—</div></div>
       <div class="lab-card"><p class="lab-k-label">Vanligste grunn</p><div class="lab-k-val" style="font-size:22px;white-space:normal" data-draw="ks-topp">—</div><div class="lab-k-sub" data-draw="ks-topp-sub">—</div></div>
-    </div>
-    <div class="lab-card" id="ks-venter">
-      <h2>Venter på svar</h2>
-      <p class="lab-hint">Kunder der siste melding er fra kunden. Eldst først. Trykk for å åpne i Gmail.</p>
-      <div data-draw="ks-venter"></div>
     </div>
     <div class="lab-two">
       <div class="lab-card" id="ks-grunner">
@@ -1095,14 +1090,14 @@ dash.draw('ks-grunner', (el) => ksBars(el, dash.data('ks_grunner'), 'Ingen retur
 dash.draw('ks-strl', (el) => ksBars(el, dash.data('ks_strl'), 'Ingen saker med kjent størrelse i perioden.'));
 dash.draw('ks-typer', (el) => ksBars(el, dash.data('ks_typer'), 'Ingen e-poster i perioden.'));
 const ksOne = (name, fn) => dash.draw(name, (el) => { const q = dash.data('ks_sum'); if (q.status !== 'ok' || !q.data[0]) { if (q.status !== 'loading') el.textContent = '—'; return; } el.textContent = fn(q.data[0]); });
-ksOne('ks-apne', (r) => labN(r.apne));
+dash.draw('ks-alle-n', (el) => { const q = dash.data('ks_utvalg'); el.textContent = q.status === 'ok' ? labN(q.data.length) : '—'; });
 ksOne('ks-antall', (r) => labN(r.antall));
 ksOne('ks-antall-sub', (r) => labN(r.retur) + ' returer · ' + labN(r.bytte) + ' bytter');
 ksOne('ks-andel', (r) => labPct(r.andel));
 ksOne('ks-andel-sub', (r) => labN(r.ordre) + ' ordre siden ' + labDag(r.fra));
 ksOne('ks-topp', (r) => r.topp || '—');
 ksOne('ks-topp-sub', (r) => r.topp ? r.topp_n + ' av ' + r.kjent + ' der vi vet grunnen' : 'Ingen kjent grunn ennå');
-dash.draw('ks-sjekket', (el) => { const q = dash.data('ks_info'); const t = q.data && q.data[0] && q.data[0].sjekket; el.textContent = 'Leser kundemail automatisk hver 2. time. Sist sjekket: ' + (t || 'ikke ennå') + '. Navn og e-postadresser lagres ikke.'; });
+dash.draw('ks-sjekket', (el) => { const q = dash.data('ks_info'); const t = q.data && q.data[0] && q.data[0].sjekket; el.textContent = 'Bare statistikk. Linn svarer kundene. Sist sjekket: ' + (t || 'ikke ennå') + '. Navn og e-postadresser lagres ikke.'; });
 const ksLenke = (s, txt) => { const u = labSafeUrl(s.lenke); if (!u) return labEl('span', null, txt); const a = labEl('a', null, txt); a.href = u; a.target = '_blank'; a.rel = 'noopener'; return a; };
 dash.draw('ks-venter', (el) => {
   const q = dash.data('ks'); if (q.status !== 'ok') return labFail(el, q);
@@ -1122,11 +1117,11 @@ dash.draw('ks-tabell', (el) => {
   const q = dash.data('ks_utvalg'); if (q.status !== 'ok') return labFail(el, q);
   if (!q.data.length) { el.replaceChildren(labEl('p', 'lab-hint', 'Ingen saker i perioden.')); return; }
   const t = labEl('table', 'lab-table'); const th = labEl('thead'); const hr = labEl('tr');
-  [['Dag', ''], ['Hva', ''], ['Grunn', 'hide-m'], ['Størrelse', 'hide-m'], ['Ordre', ''], ['Status', '']].forEach(([h, c]) => hr.append(labEl('th', c || null, h))); th.append(hr);
+  [['Dag', ''], ['Hva', ''], ['Grunn', 'hide-m'], ['Størrelse', 'hide-m'], ['Ordre', '']].forEach(([h, c]) => hr.append(labEl('th', c || null, h))); th.append(hr);
   const tb = labEl('tbody');
   q.data.forEach((s) => {
     const tr = labEl('tr'); const hva = labEl('td'); hva.append(ksLenke(s, s.type));
-    tr.append(labEl('td', null, labDag(s.dato)), hva, labEl('td', 'hide-m', s.grunn || ''), labEl('td', 'hide-m', (s.strl || '') + (s.ny_strl ? ' → ' + s.ny_strl : '')), labEl('td', null, s.ordre || ''), labEl('td', s.apen ? 'lab-bad' : 'lab-good', s.apen ? 'Venter' : 'Ferdig'));
+    tr.append(labEl('td', null, labDag(s.dato)), hva, labEl('td', 'hide-m', s.grunn || ''), labEl('td', 'hide-m', (s.strl || '') + (s.ny_strl ? ' → ' + s.ny_strl : '')), labEl('td', null, s.ordre || ''));
     tb.append(tr);
   });
   t.append(th, tb); el.replaceChildren(t);
