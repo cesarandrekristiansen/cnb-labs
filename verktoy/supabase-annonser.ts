@@ -97,13 +97,13 @@ async function malAnnonse(gid: string) {
 const rens = (o: unknown) => JSON.parse(JSON.stringify(o, (_k, v) => (v === null ? undefined : v)), (_k, v) => (Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined) : v));
 
 // Lenke per land: alltid cesarnoirblix.com, med riktig språk og valuta for landet.
-const SPRAK_URL: Record<string, string> = { NO: "", SE: "/sv", DK: "/en" };
+const SPRAK_URL: Record<string, string> = { NO: "", SE: "/sv", DK: "/da", FI: "/fi", DE: "/de", AT: "/de", CH: "/de", NL: "/nl", BE: "/nl", FR: "/fr", GB: "/en", IE: "/en", US: "/en-us" };
 function landLenke(base: string, land: string) {
   let u: URL;
   try { u = new URL(base || "https://cesarnoirblix.com/"); } catch { u = new URL("https://cesarnoirblix.com/"); }
   if (!/(^|\.)cesarnoirblix\.com$/i.test(u.hostname)) u = new URL("https://cesarnoirblix.com/");
   u.hostname = "cesarnoirblix.com"; u.protocol = "https:";
-  const sti = u.pathname.replace(/^\/(sv|en|nb|da)(?=\/|$)/, "") || "/";
+  const sti = u.pathname.replace(/^\/(sv|en-us|en|nb|da|de|fi|nl|fr)(?=\/|$)/, "") || "/";
   u.pathname = (SPRAK_URL[land] || "") + (sti === "/" && SPRAK_URL[land] ? "" : sti);
   u.searchParams.set("country", land || "NO");
   return u.toString();
@@ -111,9 +111,10 @@ function landLenke(base: string, land: string) {
 // Skriver annonsetekstene om til svensk/dansk (ikke ordrett, men sånn en ung svenske/danske ville skrevet).
 async function tekstTilLand(tekster: string[], land: string) {
   const key = Deno.env.get("ANTHROPIC_API_KEY");
-  const sprak = land === "SE" ? "svensk" : land === "DK" ? "dansk" : "";
+  const SPR: Record<string, [string, string]> = { SE: ["svensk", "svenske"], DK: ["dansk", "danske"], FI: ["finsk", "finne"], DE: ["tysk", "tysker"], AT: ["tysk (østerriksk)", "østerriker"], CH: ["tysk (sveitsisk)", "sveitser"], NL: ["nederlandsk", "nederlender"], BE: ["nederlandsk (flamsk)", "belgier"], FR: ["fransk", "franskmann"], GB: ["britisk engelsk", "brite"], IE: ["engelsk", "irlender"], US: ["amerikansk engelsk", "amerikaner"] };
+  const sprak = SPR[land]?.[0] || "";
   if (!key || !sprak || !tekster.length) return tekster;
-  const prompt = `Her er 5 TikTok-annonsetekster på norsk for klesmerket CNB. Skriv dem om til naturlig, muntlig ${sprak}, sånn en ung ${land === "SE" ? "svenske" : "danske"} på 20 ville skrevet det som caption. Ikke ordrett oversettelse. Behold tonen (små bokstaver, litt slang, ingen reklamespråk, ingen tankestrek). Fjern priser i norske kroner (skriv om setningen uten pris). Rabattkoden CNB10 kan stå. Maks 90 tegn hver.
+  const prompt = `Her er 5 TikTok-annonsetekster på norsk for klesmerket CNB. Skriv dem om til naturlig, muntlig ${sprak}, sånn en ung ${SPR[land][1]} på 20 ville skrevet det som caption. Ikke ordrett oversettelse. Behold tonen (små bokstaver, litt slang, ingen reklamespråk, ingen tankestrek). Fjern priser i norske kroner (skriv om setningen uten pris). Rabattkoden CNB10 kan stå. Maks 90 tegn hver.
 Tekstene: ${JSON.stringify(tekster)}
 Svar KUN med JSON: {"tekster":["...","...","...","...","..."]}`;
   try {
