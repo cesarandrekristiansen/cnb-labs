@@ -256,6 +256,16 @@ Deno.serve(async (req) => {
       const sum = (k: string) => (d.list || []).reduce((a: number, x: any) => a + Number(x.metrics[k] || 0), 0);
       return json({ kjop: sum("complete_payment"), klikk: sum("clicks"), brukt: sum("spend") });
     }
+    if (hva === "omslag") {
+      const ids = (b.video_ids || []).map(String).slice(0, 60); const ut: Record<string, string> = {};
+      for (let i = 0; i < ids.length; i += 60) { const inf = await tt("/file/video/ad/info/", { advertiser_id: ADV, video_ids: ids.slice(i, i + 60) }); for (const v of inf.list || []) ut[v.video_id] = v.video_cover_url || v.preview_url || ""; }
+      return json({ omslag: ut });
+    }
+    if (hva === "tagger") {
+      const t = JSON.parse((await getKv("tagger")) || "{}");
+      if (b.sett) { Object.assign(t, b.sett); await setKv("tagger", JSON.stringify(t)); }
+      return json({ tagger: t });
+    }
     if (hva === "liste") {
       if (b.lagre) await setKv("mandagsliste", JSON.stringify({ laget: new Date().toISOString(), ...b.lagre }));
       return json({ liste: JSON.parse((await getKv("mandagsliste")) || "null") });
