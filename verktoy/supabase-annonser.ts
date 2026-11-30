@@ -571,7 +571,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const bucket = b.bucket === "creator-files" ? "creator-files" : "annonse-videoer";
       const { data: s, error } = await db.storage.from(bucket).createSignedUrl(String(b.path), 3600);
       if (error) throw error;
-      const v = await tt("/file/video/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", video_url: s.signedUrl, file_name: String(b.path).slice(0, 90), auto_bind_enabled: true });
+      const v = await tt("/file/video/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", video_url: s.signedUrl, file_name: String(b.path).slice(0, 90), auto_bind_enabled: true, flaw_detect: true, auto_fix_enabled: true });
       const vid = (Array.isArray(v) ? v[0] : v).video_id;
       let cover = null;
       for (let i = 0; i < 10 && !cover; i++) {
