@@ -365,6 +365,11 @@ Deno.serve(async (req) => {
       for (let i = 0; i < ids.length; i += 60) { const inf = await tt("/file/video/ad/info/", { advertiser_id: ADV, video_ids: ids.slice(i, i + 60) }); for (const v of inf.list || []) ut[v.video_id] = v.video_cover_url || v.preview_url || ""; }
       return json({ omslag: ut });
     }
+    if (hva === "husk_videoer") {
+      const k = JSON.parse((await getKv("videoer_lastet")) || "{}");
+      if (b.sett) { Object.assign(k, b.sett); await setKv("videoer_lastet", JSON.stringify(k)); }
+      return json({ antall: Object.keys(k).length });
+    }
     if (hva === "tagger") {
       const t = JSON.parse((await getKv("tagger")) || "{}");
       if (b.sett) { Object.assign(t, b.sett); await setKv("tagger", JSON.stringify(t)); }
@@ -628,7 +633,16 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const bucket = b.bucket === "creator-files" ? "creator-files" : "annonse-videoer";
       const { data: s, error } = await db.storage.from(bucket).createSignedUrl(String(b.path), 3600);
       if (error) throw error;
-      const v = await tt("/file/video/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", video_url: s.signedUrl, file_name: String(b.path).slice(0, 90), auto_bind_enabled: true, flaw_detect: true, auto_fix_enabled: true });
+      // Samme video lastet opp før? TikTok nekter duplikater, så vi bruker den vi har fra før.
+      const base = String(b.path).replace(/^\d+-/, "").replace(/\.[^.]+$/, "");
+      const kjente = JSON.parse((await getKv("videoer_lastet")) || "{}");
+      let v: any = null;
+      try { v = await tt("/file/video/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", video_url: s.signedUrl, file_name: `${base.slice(0, 60)}-${Date.now().toString(36)}`, auto_bind_enabled: true, flaw_detect: true, auto_fix_enabled: true }); }
+      catch (e) {
+        if (!/40911|Duplicate/i.test(String((e as Error).message))) throw e;
+        if (kjente[base]) { if (bucket === "annonse-videoer") await db.storage.from("annonse-videoer").remove([String(b.path)]); return json({ ...kjente[base], gjenbrukt: true }); }
+        throw new Error("Denne videoen ligger allerede i TikTok fra før. Gi filen et nytt navn eller velg en annen video.");
+      }
       const vid = (Array.isArray(v) ? v[0] : v).video_id;
       let cover = null;
       for (let i = 0; i < 10 && !cover; i++) {
@@ -641,6 +655,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
         const im = await tt("/file/image/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", image_url: cover, file_name: "cover-" + vid });
         image_id = im.image_id;
       }
+      kjente[base] = { video_id: vid, image_id }; await setKv("videoer_lastet", JSON.stringify(kjente));
       if (bucket === "annonse-videoer") await db.storage.from("annonse-videoer").remove([String(b.path)]);
       return json({ video_id: vid, image_id });
     }
