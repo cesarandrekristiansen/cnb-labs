@@ -114,6 +114,7 @@ function dom(c) {
   if (!c.kjop && c.brukt >= AV_UTEN_SALG) return {k: 'Skru av', cls: 'bad', auto: true, why: `${kr(c.brukt)} brukt uten ett eneste kjøp.`};
   if (roas != null && roas > 0) {
     if (roas < be * 0.5 && c.brukt >= 1000) return {k: 'Skru av', cls: 'bad', auto: true, why: `ROAS ${dec(roas, 2)} er under halvparten av grensen (${dec(be)}).`};
+    if (roas < be && c.brukt >= 1500) return {k: 'Skru av', cls: 'bad', auto: true, why: `ROAS ${dec(roas, 2)} er under null-grensen ${dec(be)} etter ${kr(c.brukt)}. Taper penger over tid.`};
     if (roas >= be * SKALER && (c.kjop || 0) >= 3) return {k: 'Skaler', cls: 'good', ask: true, why: `ROAS ${dec(roas, 2)}, over grensen ${dec(be)}. Foreslår +20 % budsjett${bud ? ' (fra ' + bud + ')' : ''}.`};
     if (roas >= be) return {k: 'Vinner', cls: 'good', why: `ROAS ${dec(roas, 2)} er over grensen ${dec(be)}. La den gå.`};
     return {k: 'Følg med', cls: 'wait', why: `ROAS ${dec(roas, 2)} er under grensen ${dec(be)}. Gi den noen dager, eller bytt video.`};
@@ -333,7 +334,7 @@ function render() {
   document.getElementById('logg').innerHTML = `<h2>Logg</h2>` + (T.length ? T.slice(0, 30).map((t) => `<div class="row"><span class="n"><span class="chip">${esc(t.plattform)}</span>${esc(t.navn)}</span><span class="badge bad">${esc(t.hva)}</span><span class="why">${esc(t.tid)} · ${esc(t.hvorfor)}</span></div>`).join('') : `<p class="empty">Ingenting er skrudd av ennå.${av.length ? ' ' + av.length + ' kampanje(r) står på lista og skrus av ved neste sjekk.' : ''}</p>`);
   document.getElementById('regler').innerHTML = `<h2>Reglene</h2><ul class="rules">
     <li>En kampanje får bruke ${kr(MIN_TEST)} før den vurderes.</li>
-    <li><b>Skrus av automatisk</b> hvis den har brukt ${kr(AV_UTEN_SALG)} uten kjøp, eller ROAS er under halvparten av grensen etter ${kr(1000)}.</li>
+    <li><b>Skrus av automatisk</b> hvis den har brukt ${kr(AV_UTEN_SALG)} uten kjøp, ROAS er under halvparten av grensen etter ${kr(1000)}, eller ROAS er under null-grensen etter ${kr(1500)} (siste 7 dager).</li>
     <li><b>Mer budsjett</b> foreslås når ROAS er over ${dec(SKALER)} × grensen og den har minst 3 kjøp. Maks +20 % om gangen. Det skjer bare når du sier ja.</li>
     <li>Nye annonser går aldri live før du har sagt «publiser».</li>
     <li>TikTok-tallene hentes live fra TikTok hver gang du åpner appen. Knappene virker med en gang.</li><li>Meta sjekkes flere ganger om dagen når PC-en er på.</li></ul>`;

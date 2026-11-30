@@ -131,6 +131,7 @@ async function autopilot(av: string) {
     let hvorfor = "";
     if (c.brukt >= 450 && !c.kjop && !(ny && c.brukt < 450)) hvorfor = `${Math.round(c.brukt)} kr brukt siste 7 dager uten kjøp`;
     else if (c.brukt >= 1000 && c.roas > 0 && c.roas < c.be * 0.5) hvorfor = `ROAS ${c.roas} er under halvparten av grensen ${c.be}`;
+    else if (c.brukt >= 1500 && c.roas < c.be) hvorfor = `ROAS ${c.roas} siste 7 dager er under null-grensen ${c.be} etter ${Math.round(c.brukt)} kr`;
     if (hvorfor) { await settStatus([c.id], "DISABLE"); await logg("Skrudd av", { id: c.id, navn: c.navn, hvorfor, av }); ut.push(`Skrudd av: ${c.navn}`); }
   }
   if (s.auto_skaler) {
