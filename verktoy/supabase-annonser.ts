@@ -303,11 +303,11 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 800, messages: [{ role: "user", content: prompt }] }),
+        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 4000, messages: [{ role: "user", content: prompt }] }),
       }).then((x) => x.json());
       const txt = (r.content || []).map((c: any) => c.text || "").join("");
       const m = txt.match(/\{[\s\S]*\}/);
-      if (!m) return json({ feil: "Fikk ikke tekster fra Claude: " + (r.error?.message || txt.slice(0, 200)) }, 500);
+      if (!m) return json({ feil: "Fikk ikke tekster fra Claude: " + (r.error?.message || txt.slice(0, 200) || JSON.stringify(r).slice(0, 300)) }, 500);
       const o = JSON.parse(m[0]);
       const tekster = (o.tekster || []).map((t: string) => String(t).replace(/[#]/g, "").trim().slice(0, 100)).filter(Boolean).slice(0, 5);
       return json({ tekster, kort: o.kort || "" });
