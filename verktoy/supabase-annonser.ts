@@ -564,7 +564,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       }
       const skip = new Set(["adgroup_id", "adgroup_name", "campaign_id", "campaign_name", "create_time", "modify_time", "secondary_status", "operation_status", "budget", "schedule_start_time", "schedule_end_time", "min_budget", "advertiser_id"]);
       const base: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(mg)) if (!skip.has(k)) base[k] = v;
+      for (const [k, v] of Object.entries(mg)) if (!skip.has(k) && !/^(catalog|product_|shopping|store_|placement)/.test(k)) base[k] = v;
       const dato = new Date().toISOString().slice(0, 10);
       const laget: any[] = [];
       for (const c of plan.celler) {
