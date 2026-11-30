@@ -96,6 +96,34 @@ async function malAnnonse(gid: string) {
 }
 const rens = (o: unknown) => JSON.parse(JSON.stringify(o, (_k, v) => (v === null ? undefined : v)), (_k, v) => (Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined) : v));
 
+// Lenke per land: alltid cesarnoirblix.com, med riktig språk og valuta for landet.
+const SPRAK_URL: Record<string, string> = { NO: "", SE: "/sv", DK: "/en" };
+function landLenke(base: string, land: string) {
+  let u: URL;
+  try { u = new URL(base || "https://cesarnoirblix.com/"); } catch { u = new URL("https://cesarnoirblix.com/"); }
+  if (!/(^|\.)cesarnoirblix\.com$/i.test(u.hostname)) u = new URL("https://cesarnoirblix.com/");
+  u.hostname = "cesarnoirblix.com"; u.protocol = "https:";
+  const sti = u.pathname.replace(/^\/(sv|en|nb|da)(?=\/|$)/, "") || "/";
+  u.pathname = (SPRAK_URL[land] || "") + (sti === "/" && SPRAK_URL[land] ? "" : sti);
+  u.searchParams.set("country", land || "NO");
+  return u.toString();
+}
+// Skriver annonsetekstene om til svensk/dansk (ikke ordrett, men sånn en ung svenske/danske ville skrevet).
+async function tekstTilLand(tekster: string[], land: string) {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  const sprak = land === "SE" ? "svensk" : land === "DK" ? "dansk" : "";
+  if (!key || !sprak || !tekster.length) return tekster;
+  const prompt = `Her er 5 TikTok-annonsetekster på norsk for klesmerket CNB. Skriv dem om til naturlig, muntlig ${sprak}, sånn en ung ${land === "SE" ? "svenske" : "danske"} på 20 ville skrevet det som caption. Ikke ordrett oversettelse. Behold tonen (små bokstaver, litt slang, ingen reklamespråk, ingen tankestrek). Fjern priser i norske kroner (skriv om setningen uten pris). Rabattkoden CNB10 kan stå. Maks 90 tegn hver.
+Tekstene: ${JSON.stringify(tekster)}
+Svar KUN med JSON: {"tekster":["...","...","...","...","..."]}`;
+  try {
+    const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 4000, messages: [{ role: "user", content: prompt }] }) }).then((x) => x.json());
+    const m = (r.content || []).map((c: any) => c.text || "").join("").match(/\{[\s\S]*\}/);
+    const ut = m ? (JSON.parse(m[0]).tekster || []).map((t: string) => String(t).replace(/#/g, "").trim().slice(0, 100)).filter(Boolean) : [];
+    return ut.length ? ut : tekster;
+  } catch { return tekster; }
+}
+
 const STD = { maks_dag: 2500, min_roas: 2.5, maks_tap: 1500, auto_skaler: false, nodbrems_auto: false };
 async function innst() { return { ...STD, ...JSON.parse((await getKv("innstillinger")) || "{}") }; }
 async function iDag() {
@@ -476,7 +504,12 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
         const merke = c.status === "vinner" ? "Vinner, får mer penger. " : c.status === "ny" && !c.fast ? "" : c.status === "usikker" ? "Usikker, testes igjen. " : "";
         return { navn: c.navn, land: c.land, alder: c.alder, kjonn: c.kjonn, modus: c.modus, status: c.status, budsjett, lokasjon: LAND[c.land].id, hvorfor: `${merke}${c.tekst} ${c.hvorfor}`.trim() };
       });
-      const plan = { laget: new Date().toISOString(), videoer: b.videoer || [], tekst: b.tekst || "", tekster: b.tekster || [], tanker: b.tanker || "", lenke: b.lenke || "", celler, per_dag: celler.reduce((a, c) => a + c.budsjett, 0), uke,
+      // Tekster og lenker per land: norsk i Norge, svensk i Sverige, dansk i Danmark. Lenken gir riktig språk og valuta.
+      const malLenke = b.lenke || (await malAnnonse("1883089971056977"))?.landing_page_url_list?.[0]?.landing_page_url || "https://cesarnoirblix.com/";
+      const landene = [...new Set(celler.map((c) => c.land))];
+      const tekster_land: Record<string, string[]> = {}; const lenker: Record<string, string> = {};
+      for (const l of landene) { lenker[l] = landLenke(malLenke, l); if (l !== "NO") tekster_land[l] = await tekstTilLand(b.tekster || [], l); }
+      const plan = { laget: new Date().toISOString(), tekster_land, lenker, videoer: b.videoer || [], tekst: b.tekst || "", tekster: b.tekster || [], tanker: b.tanker || "", lenke: b.lenke || "", celler, per_dag: celler.reduce((a, c) => a + c.budsjett, 0), uke,
         tatt_ut: tattUt.map((c) => ({ navn: c.navn, hvorfor: c.tekst })), behold, status: "venter" };
       await setKv("plan", JSON.stringify(plan));
       return json({ plan });
@@ -512,7 +545,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
         const id0 = ma.creative_list?.[0]?.creative_info || {};
         const ident: any = { identity_id: ma.ad_configuration?.identity_id || id0.identity_id, identity_type: ma.ad_configuration?.identity_type || id0.identity_type };
         const creative_list = plan.videoer.map((v: any) => ({ creative_info: rens({ ad_format: "SINGLE_VIDEO", material_name: String(v.navn || "CNB video").slice(0, 200), video_info: { video_id: v.video_id }, image_info: v.image_id ? [{ web_uri: v.image_id }] : undefined, ...ident }) }));
-        const ad = await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: gid, operation_status: "ENABLE", ad_name: `${dato} · ${c.navn}`, creative_list, ad_text_list: (plan.tekster && plan.tekster.length) ? plan.tekster.map((t: string) => ({ ad_text: t.slice(0, 100) })) : plan.tekst ? [{ ad_text: plan.tekst.slice(0, 100) }] : ma.ad_text_list, landing_page_url_list: plan.lenke ? [{ landing_page_url: plan.lenke }] : ma.landing_page_url_list, ad_configuration: ma.ad_configuration }));
+        const ad = await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: gid, operation_status: "ENABLE", ad_name: `${dato} · ${c.navn}`, creative_list, ad_text_list: (() => { const tl = (plan.tekster_land && plan.tekster_land[c.land]) || plan.tekster; return (tl && tl.length) ? tl.map((t: string) => ({ ad_text: t.slice(0, 100) })) : plan.tekst ? [{ ad_text: plan.tekst.slice(0, 100) }] : ma.ad_text_list; })(), landing_page_url_list: [{ landing_page_url: (plan.lenker && plan.lenker[c.land]) || landLenke(plan.lenke || ma.landing_page_url_list?.[0]?.landing_page_url, c.land) }], ad_configuration: ma.ad_configuration }));
         laget.push({ celle: c.navn, adgroup_id: gid, ad_id: String(ad.smart_plus_ad_id || "") });
       }
       // Gamle testgrupper som ikke er vinnere, skrus av (nye videoer tar over). Vinnere fortsetter.
