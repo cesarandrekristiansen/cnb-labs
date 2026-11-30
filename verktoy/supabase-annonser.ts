@@ -349,19 +349,40 @@ Deno.serve(async (req) => {
       const kn = await kunnskap().catch(() => null);
       const ma = await malAnnonse(String(b.adgroup_id || "1883089971056977"));
       const tidligere = (ma?.ad_text_list || []).map((x: any) => x.ad_text);
-      const prompt = `Du skriver TikTok-annonsetekster for CNB (Cesar Noir Blix), et norsk klesmerke for unge menn: slim bootcut selvedge-jeans (14,7 oz) og hettegensere. Kundene er norske gutter 18–34. Rabattkoder som finnes: CNB10 (10 %).
+      const tagg = JSON.parse((await getKv("tagger")) || "{}");
+      const vidInfo = (b.videoer || []).map((v: any) => tagg[v.video_id] ? `${tagg[v.video_id].type}, ${tagg[v.video_id].produkt}, ${tagg[v.video_id].personer} pers, ${tagg[v.video_id].lys}` : v.navn);
+      const prompt = `Du skriver bildetekster til TikTok-annonser for CNB (Cesar Noir Blix), et lite norsk klesmerke drevet av to unge gutter. Produkter: slim bootcut selvedge-jeans (14,7 oz, 1329 kr) og hettegensere (1049 kr). Kunder: norske gutter 18–34, også jenter som kjøper til kjæresten. Rabattkode: CNB10 (10 %).
 
 Tankene til eieren om disse videoene:
 """${String(b.tanker || "").slice(0, 1500)}"""
 
-Videoene (navn/merker): ${JSON.stringify((b.videoer || []).map((v: any) => v.navn)).slice(0, 800)}
+Hva videoene viser: ${JSON.stringify(vidInfo).slice(0, 1200)}
 Tekster som allerede kjører: ${JSON.stringify(tidligere).slice(0, 600)}
 Det vi har lært: ${JSON.stringify((liste?.laerdom || []).slice(0, 8).map((l: any) => l.tekst)).slice(0, 1500)}
 Organisk TikTok (hva som gir views, ganger vanlig): ${JSON.stringify(((await organiskKunnskap().catch(() => null))?.funn || []).filter((f: any) => f.videoer >= 10).slice(0, 30).map((f: any) => `${f.dim} ${f.verdi}: ${f.ganger_vanlig}x, ${f.hold_2s}% etter 2s`)).slice(0, 1500)}
 Publikum: ${JSON.stringify((await getKv("publikum")) || "").slice(0, 600)}
 Bevist med tall (fortjeneste per 100 kr brukt): ${JSON.stringify((kn?.funn || []).filter((f: any) => f.sikkerhet !== "lite data").map((f: any) => `${f.dim} ${f.verdi}: ${f.per100} kr`)).slice(0, 1200)}
 
-Skriv 5 ulike annonsetekster på norsk. Regler: maks 90 tegn hver, ingen emojis, ingen hashtags, ingen falske påstander (ikke «siste sjanse» eller «utsolgt» hvis det ikke står i tankene), naturlig muntlig tone som en ung nordmann, gjerne en konkret detalj (stoff, passform, pris). Lag variasjon: én med spørsmål, én med kvalitet, én med passform/stil, én med sosialt bevis, én fri.
+VIKTIGST: Teksten skal se ut som en vanlig norsk gutt på 20 skrev den som caption på sin egen TikTok. Ikke som en reklame. Folk scroller forbi alt som ser ut som en annonse.
+
+Slik gjør klesmerker som lykkes (annonser som har gått i måneder):
+- Én ting per tekst. Én påstand, ett problem eller én følelse. Ikke ramse opp.
+- Start med det folk faktisk tenker: en innvending («krymper de ikke?»), et problem («lei av jeans som henger over skoen»), eller en sterk påstand («endelig en hettegenser som ikke ser billig ut etter tre vask»).
+- Konkret og litt personlig: «vi», «jeg», «kompisen min», «mamma spurte». Ekte detaljer slår adjektiver.
+- Kort. Helst 25–70 tegn. Muntlig norsk, gjerne små bokstaver, gjerne litt slang (lowkey, ass, bro, sykt) men ikke overdriv.
+- Passer til videoen uten å gjenta teksten som allerede står i videoen.
+
+ALDRI bruk: «oppgrader», «perfekt», «tidløs», «eleganse», «garderobe», «opplev», «møt», «din tur», «nå er det», «kvalitet som», «laget for deg», «stil og komfort», tankestrek (– eller —), kolon i midten av setningen, tre ting på rad, utropstegn mer enn én gang, hashtags, falske frister, «utsolgt», eller tall og anmeldelser du ikke har fått oppgitt.
+Maks én emoji, og bare hvis den er naturlig. Maks 90 tegn.
+
+Eksempler på tonen (ikke kopier):
+dårlig: «Oppgrader garderoben med tidløse selvedge-jeans – kvalitet som varer!»
+bra: «kompisen spurte hvor jeg fikk jeansen fra. dette er svaret»
+dårlig: «Opplev komforten i vår nye hettegenser. Perfekt til høsten.»
+bra: «vil heller fryse enn å gå i dunjakke, men denne hettegenseren hjelper»
+bra: «trodde ikke 1300 kr for jeans var verdt det. tok feil»
+
+Skriv 5 tekster som er HELT forskjellige fra hverandre (innvending, problem, påstand, kompis/sosialt, fri). Les dem høyt i hodet. Høres en av dem ut som reklame eller som en AI, skriv den om.
 Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setning om hva du gikk for"}`;
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
@@ -439,9 +460,11 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const nyeFaste = vurdert.filter((c) => c.status === "ny" && c.fast);
       const nyeIdeer = vurdert.filter((c) => c.status === "ny" && !c.fast);
       // 2) Velg grupper: vinnere + usikre + faste som ikke er testet, så fyll opp med 1–2 nye ideer. Maks 7.
-      let valgt = [...vinnere, ...usikre, ...nyeFaste];
-      const nyePlasser = Math.max(1, Math.min(2, 7 - valgt.length));
-      valgt = [...valgt.slice(0, 7 - Math.min(nyePlasser, nyeIdeer.length)), ...nyeIdeer.slice(0, nyePlasser)].slice(0, 7);
+      // Antall annonser (grupper) velger du i appen (1–7). Minst én ny idé testes når det er 4 eller flere.
+      const N = Math.max(1, Math.min(7, Number(b.antall) || 7));
+      const nyeValgt = N >= 4 ? nyeIdeer.slice(0, N >= 6 ? 2 : 1) : [];
+      const resten = [...vinnere, ...usikre, ...nyeFaste, ...nyeIdeer.slice(nyeValgt.length)];
+      const valgt = [...resten.slice(0, N - nyeValgt.length), ...nyeValgt];
       // 3) Budsjett: vinnere får dobbelt (sterke vinnere tre ganger), resten likt. Gamle vinner-grupper som fortsatt går, trekkes fra.
       const behold: any[] = []; let beholdKr = 0;
       for (const c of vinnere) for (const g of (R[c.navn]?.pa || [])) { behold.push({ navn: c.navn, ...g }); beholdKr += g.budsjett; }
