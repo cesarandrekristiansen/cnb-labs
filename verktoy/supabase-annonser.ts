@@ -134,6 +134,9 @@ async function autopilot(av: string) {
     else if (c.brukt >= 1500 && c.roas < c.be) hvorfor = `ROAS ${c.roas} siste 7 dager er under null-grensen ${c.be} etter ${Math.round(c.brukt)} kr`;
     if (hvorfor) { await settStatus([c.id], "DISABLE"); await logg("Skrudd av", { id: c.id, navn: c.navn, hvorfor, av }); ut.push(`Skrudd av: ${c.navn}`); }
   }
+  // Én gang per dag: lagre gårsdagens (og siste 7 dagers) resultater per annonse i databasen, så ingenting glemmes.
+  const idag = dag(0);
+  if ((await getKv("snap_dag")) !== idag) { try { const n = await snapshot(dag(7), dag(1)); await setKv("snap_dag", idag); ut.push(`Lagret ${n} resultat-rader`); } catch (e) { await logg("Lagring av resultater feilet", { feil: String((e as Error).message || e) }); } }
   // Testcellene i testkampanjen vurderes én og én (annonsegruppe-nivå).
   const kid = await getKv("test_kampanje");
   if (kid) {
@@ -206,6 +209,49 @@ async function kreativer(dager: number) {
   }
   return Object.values(perVideo).map((o: any) => ({ ...o, roas: o.brukt ? Math.round((o.verdi / o.brukt) * 100) / 100 : 0, per_kjop: o.kjop ? Math.round(o.brukt / o.kjop) : null, hold2s: o.avspill ? Math.round((o.s2 / o.avspill) * 100) : null, ctr: o.visninger ? Math.round((o.klikk / o.visninger) * 10000) / 100 : null, fortjeneste: Math.round(o.verdi * MARGIN[produkt(o.kampanje + " " + o.navn)] - o.brukt) }))
     .sort((a: any, b: any) => b.fortjeneste - a.fortjeneste);
+}
+
+const LANDKODE: Record<string, string> = { "3144096": "Norge", "2661886": "Sverige", "2623032": "Danmark", "6252001": "USA", "2921044": "Tyskland", "2635167": "Storbritannia" };
+async function snapshot(fra: string, til: string) {
+  const rows: any[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const d = await tt("/report/integrated/get/", { advertiser_id: ADV, report_type: "BASIC", data_level: "AUCTION_AD", dimensions: ["ad_id", "stat_time_day"], metrics: ["spend", "complete_payment", "complete_payment_roas", "impressions", "video_watched_2s", "video_play_actions", "campaign_name", "adgroup_name"], start_date: fra, end_date: til, page_size: 1000, page });
+    rows.push(...(d.list || []).filter((x: any) => Number(x.metrics.spend) > 0));
+    if (!d.page_info || page >= d.page_info.total_page) break;
+  }
+  const ids = [...new Set(rows.map((x) => x.dimensions.ad_id))];
+  const info: Record<string, any> = {};
+  for (let i = 0; i < ids.length; i += 100) {
+    const d = await tt("/ad/get/", { advertiser_id: ADV, page_size: 100, filtering: { ad_ids: ids.slice(i, i + 100) } });
+    for (const a of d.list || []) info[a.ad_id] = a;
+  }
+  const grp: Record<string, any> = {};
+  for (const g of await spGet("/smart_plus/adgroup/get/")) grp[g.adgroup_id] = g;
+  const ut = rows.map((x) => {
+    const a = info[x.dimensions.ad_id] || {}; const g = grp[a.adgroup_id] || {}; const ts = g.targeting_spec || {}; const m = x.metrics;
+    const land = (ts.location_ids || []).map((l: string) => LANDKODE[l] || l).join("+") || "ukjent";
+    const alder = g.targeting_optimization_mode === "MANUAL" && ts.age_groups?.length ? ts.age_groups.join("+").replace(/AGE_/g, "").replace(/_/g, "-") : "auto";
+    const brukt = Number(m.spend), verdi = brukt * Number(m.complete_payment_roas || 0);
+    return { dato: String(x.dimensions.stat_time_day).slice(0, 10), ad_id: x.dimensions.ad_id, video_id: a.video_id || null, adgroup_id: a.adgroup_id || null, kampanje: m.campaign_name, gruppe: m.adgroup_name, land, alder, produkt: produkt(m.campaign_name + " " + m.adgroup_name), brukt, kjop: Number(m.complete_payment || 0), verdi, visninger: Number(m.impressions || 0), avspill: Number(m.video_play_actions || 0), s2: Number(m.video_watched_2s || 0) };
+  });
+  for (let i = 0; i < ut.length; i += 500) await db.from("annonse_resultater").upsert(ut.slice(i, i + 500), { onConflict: "dato,ad_id" });
+  return ut.length;
+}
+async function kunnskap() {
+  const alle: any[] = [];
+  for (let fra = 0; fra < 100000; fra += 1000) { const { data } = await db.from("annonse_resultater").select("*").range(fra, fra + 999); alle.push(...(data || [])); if (!data || data.length < 1000) break; }
+  const T = JSON.parse((await getKv("tagger")) || "{}");
+  const grp: Record<string, any> = {};
+  const add = (dim: string, verdi: string, r: any) => { if (!verdi) return; const k = dim + "|" + verdi; const o = grp[k] ||= { dim, verdi, brukt: 0, salg: 0, fort: 0, kjop: 0, videoer: new Set(), dager: new Set() }; o.brukt += r.brukt; o.salg += r.verdi; o.kjop += r.kjop; o.fort += r.verdi * MARGIN[r.produkt || "blandet"] - r.brukt; if (r.video_id) o.videoer.add(r.video_id); o.dager.add(r.dato); };
+  for (const r of alle) {
+    r.brukt = Number(r.brukt); r.verdi = Number(r.verdi); r.kjop = Number(r.kjop);
+    add("Land", r.land, r); add("Alder", r.alder, r); add("Produkt", r.produkt, r);
+    const t = T[r.video_id];
+    if (t) { add("Type video", t.type, r); add("Personer", t.personer + " pers", r); add("Lys", t.lys, r); add("Tekst på video", t.tekst, r); }
+  }
+  const ut = Object.values(grp).map((o: any) => ({ dim: o.dim, verdi: o.verdi, brukt: Math.round(o.brukt), kjop: o.kjop, roas: o.brukt ? Math.round((o.salg / o.brukt) * 100) / 100 : 0, fortjeneste: Math.round(o.fort), per100: o.brukt ? Math.round((o.fort / o.brukt) * 100) : 0, videoer: o.videoer.size, dager: o.dager.size, sikkerhet: o.brukt >= 3000 && o.kjop >= 10 ? "sikker" : o.brukt >= 1000 ? "middels" : "lite data" }));
+  const fra = alle.reduce((a, r) => (!a || r.dato < a ? r.dato : a), ""), til = alle.reduce((a, r) => (r.dato > a ? r.dato : a), "");
+  return { fra, til, rader: alle.length, brukt: Math.round(alle.reduce((a, r) => a + r.brukt, 0)), funn: ut.sort((a, b) => a.dim.localeCompare(b.dim) || b.per100 - a.per100) };
 }
 
 Deno.serve(async (req) => {
@@ -287,6 +333,7 @@ Deno.serve(async (req) => {
       const key = Deno.env.get("ANTHROPIC_API_KEY");
       if (!key) return json({ feil: "Mangler ANTHROPIC_API_KEY i Supabase." }, 400);
       const liste = JSON.parse((await getKv("mandagsliste")) || "null");
+      const kn = await kunnskap().catch(() => null);
       const ma = await malAnnonse(String(b.adgroup_id || "1883089971056977"));
       const tidligere = (ma?.ad_text_list || []).map((x: any) => x.ad_text);
       const prompt = `Du skriver TikTok-annonsetekster for CNB (Cesar Noir Blix), et norsk klesmerke for unge menn: slim bootcut selvedge-jeans (14,7 oz) og hettegensere. Kundene er norske gutter 18–34. Rabattkoder som finnes: CNB10 (10 %).
@@ -297,6 +344,7 @@ Tankene til eieren om disse videoene:
 Videoene (navn/merker): ${JSON.stringify((b.videoer || []).map((v: any) => v.navn)).slice(0, 800)}
 Tekster som allerede kjører: ${JSON.stringify(tidligere).slice(0, 600)}
 Det vi har lært: ${JSON.stringify((liste?.laerdom || []).slice(0, 8).map((l: any) => l.tekst)).slice(0, 1500)}
+Bevist med tall (fortjeneste per 100 kr brukt): ${JSON.stringify((kn?.funn || []).filter((f: any) => f.sikkerhet !== "lite data").map((f: any) => `${f.dim} ${f.verdi}: ${f.per100} kr`)).slice(0, 1200)}
 
 Skriv 5 ulike annonsetekster på norsk. Regler: maks 90 tegn hver, ingen emojis, ingen hashtags, ingen falske påstander (ikke «siste sjanse» eller «utsolgt» hvis det ikke står i tankene), naturlig muntlig tone som en ung nordmann, gjerne en konkret detalj (stoff, passform, pris). Lag variasjon: én med spørsmål, én med kvalitet, én med passform/stil, én med sosialt bevis, én fri.
 Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setning om hva du gikk for"}`;
@@ -317,6 +365,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const s = await innst();
       const uke = Number(s.test_uke || 10000);
       const k30 = (await kampanjer(30)).kampanjer;
+      const kn = await kunnskap().catch(() => ({ funn: [] }));
       const landRes: Record<string, { brukt: number; fort: number }> = {};
       const landAv = (n: string) => /sverige|sweden/i.test(n) ? "SE" : /danmark|denmark/i.test(n) ? "DK" : /usa/i.test(n) ? "US" : "NO";
       for (const c of k30) { const l = landAv(c.navn); const o = landRes[l] ||= { brukt: 0, fort: 0 }; o.brukt += c.brukt; o.fort += c.fortjeneste; }
@@ -328,7 +377,8 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       ];
       for (const l of ["SE", "DK"]) {
         const r = landRes[l];
-        if (r && r.brukt >= 1500 && r.fort < -0.3 * r.brukt) continue; // klart taper-land: hopp over
+        const kf = (kn.funn || []).find((f: any) => f.dim === "Land" && f.verdi === LAND[l].navn);
+        if ((kf && kf.sikkerhet !== "lite data" && kf.per100 < -30) || (r && r.brukt >= 1500 && r.fort < -0.3 * r.brukt)) continue; // klart taper-land: hopp over
         celler.push({ navn: `${LAND[l].navn} · TikTok velger`, land: l, alder: null, modus: "AUTOMATIC", hvorfor: r ? `Har brukt ${Math.round(r.brukt)} kr der, fortjeneste ${Math.round(r.fort)} kr. Testes videre.` : "Nytt land. Testes med lite budsjett." });
       }
       const perDag = Math.max(100, Math.floor(uke / 7 / celler.length / 10) * 10);
@@ -385,6 +435,13 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       ]);
       const st: Record<string, string> = {}; for (const g of grp) if (g.campaign_id === kid) st[g.adgroup_id] = g.operation_status;
       return json({ celler: (rep.list || []).map((x: any) => ({ id: x.dimensions.adgroup_id, navn: x.metrics.adgroup_name, pa: st[x.dimensions.adgroup_id] === "ENABLE", brukt: Number(x.metrics.spend), kjop: Number(x.metrics.complete_payment), roas: Number(x.metrics.complete_payment_roas), fortjeneste: Math.round(Number(x.metrics.spend) * Number(x.metrics.complete_payment_roas) * MARGIN.blandet - Number(x.metrics.spend)) })) });
+    }
+    if (hva === "kunnskap") return json(await kunnskap());
+    if (hva === "hent_historikk") {
+      // Fyll databasen bakover, 30 dager per kall.
+      const slutt = Number(b.fra_dager || 30), start = Math.max(slutt - 29, 1);
+      const n = await snapshot(dag(slutt), dag(start));
+      return json({ ok: true, rader: n, fra: dag(slutt), til: dag(start) });
     }
     if (hva === "liste") {
       if (b.lagre) await setKv("mandagsliste", JSON.stringify({ laget: new Date().toISOString(), ...b.lagre }));

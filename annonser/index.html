@@ -88,6 +88,7 @@ details.av{margin-top:12px}details.av summary{cursor:pointer;font-size:13px;font
   <section data-tab="oversikt" class="card" id="venter"></section>
   <section data-tab="kampanjer" class="card" id="kamp"></section>
   <section data-tab="innst" class="card" id="auto"></section>
+  <section data-tab="laer" class="card" id="vet"></section>
   <section data-tab="laer" class="card" id="liste"></section>
   <section data-tab="laer" class="card" id="beste"></section>
   <section data-tab="nye" class="card" id="nye"></section>
@@ -108,7 +109,7 @@ const kr = (v) => v == null || isNaN(v) ? '—' : nf(Math.round(v)) + ' kr';
 const dec = (v, d = 1) => v == null || isNaN(v) ? '—' : String(Math.round(v * 10 ** d) / 10 ** d).replace('.', ',');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const FN = 'https://tinrwyhbnfgcckfbmkrl.supabase.co/functions/v1/annonser';
-let B = null; let P = 7; let TOK = null; let LIVE = null; let LIVEERR = null; let LOGG = []; let NOTE = null; let NYE = false; let UTKAST = []; let AUTO = null; let KREA = null; let LISTE = null; let SPOR = null; let CREATOR = []; let TAGG = {}; let PLAN = null; let TESTER = []; let LIVE7 = null; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
+let B = null; let P = 7; let TOK = null; let LIVE = null; let LIVEERR = null; let LOGG = []; let NOTE = null; let NYE = false; let UTKAST = []; let AUTO = null; let KREA = null; let LISTE = null; let SPOR = null; let CREATOR = []; let TAGG = {}; let PLAN = null; let TESTER = []; let LIVE7 = null; let VET = null; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
 
 function dom(c) {
   const bud = c.budsjett ? kr(c.budsjett) + '/dag' : null;
@@ -191,6 +192,7 @@ function renderSporing() {
 async function hentEkstra() {
   if (!TOK) return;
   const [a, k, l, s, c, tg] = await Promise.allSettled([kall({hva: 'innstillinger'}), kall({hva: 'kreativer', dager: 30}), kall({hva: 'liste'}), kall({hva: 'sporing'}), kall({hva: 'creator_videoer'}), kall({hva: 'tagger'})]);
+  kall({hva: 'kunnskap'}).then((v) => { VET = v; renderVet(); }).catch(() => {});
   if (tg.status === 'fulfilled') TAGG = tg.value.tagger || {};
   if (a.status === 'fulfilled') AUTO = a.value; if (k.status === 'fulfilled') KREA = k.value.kreativer; if (l.status === 'fulfilled') LISTE = l.value.liste; if (s.status === 'fulfilled') SPOR = s.value; if (c.status === 'fulfilled') CREATOR = c.value.filer || [];
   renderAuto(); renderListe(); renderBeste(); renderSporing(); visCreator();
@@ -198,6 +200,14 @@ async function hentEkstra() {
 function visCreator() {
   const el = document.getElementById('ny-creator'); if (!el) return;
   el.innerHTML = CREATOR.length ? `<h2 style="margin-top:18px">Videoer fra creators</h2><p class="hint">Videoer creators har lastet opp på creator-siden. Trykk for å lage et utkast i valgt gruppe.</p>` + CREATOR.map((f) => `<div class="row"><span class="n">${esc(f.creator)} · ${new Date(f.laget).toLocaleDateString('nb-NO')}</span><span class="badge">${f.mb} MB</span><span class="acts"><button class="act" data-a="creator" data-p="${esc(f.path)}" data-n="${esc(f.creator)}" type="button">Lag utkast</button></span></div>`).join('') : '';
+}
+function renderVet() {
+  const el = document.getElementById('vet'); if (!el) return;
+  if (!VET) { el.innerHTML = '<h2>Hva jeg vet</h2><p class="empty">Henter …</p>'; return; }
+  const ikon = {sikker: 'Sikker', middels: 'Middels', 'lite data': 'Lite data'};
+  const dims = [...new Set(VET.funn.map((f) => f.dim))];
+  el.innerHTML = `<h2>Hva jeg vet (bevist med tall)</h2><p class="hint">Alt TikTok-resultat per annonse og dag lagres i databasen hver natt, så ingenting glemmes. Nå: ${nf(VET.rader)} rader, ${kr(VET.brukt)} brukt, ${esc(VET.fra)} – ${esc(VET.til)}. Tallet er fortjeneste per 100 kr brukt, etter varer, frakt, mva og returer. Testplanen og tekstene bruker dette.</p>` +
+    dims.map((d) => `<p class="k-l" style="margin-top:14px">${esc(d)}</p>` + VET.funn.filter((f) => f.dim === d).map((f) => `<div class="row"><span class="n">${esc(f.verdi)}</span><span class="badge ${f.sikkerhet === 'lite data' ? '' : f.per100 >= 0 ? 'good' : 'bad'}">${f.per100 > 0 ? '+' : ''}${f.per100} kr</span><span class="nums"><span>Brukt <b>${kr(f.brukt)}</b></span><span>Kjøp <b>${nf(f.kjop)}</b></span><span>${f.videoer} video(er)</span><span>${ikon[f.sikkerhet]}</span></span></div>`).join('')).join('');
 }
 function visPlan() {
   const el = document.getElementById('ny-plan'); if (!el) return;
