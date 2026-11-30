@@ -652,8 +652,8 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       }
       let image_id = null;
       if (cover) {
-        const im = await tt("/file/image/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", image_url: cover, file_name: "cover-" + vid });
-        image_id = im.image_id;
+        try { const im = await tt("/file/image/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", image_url: cover, file_name: "cover-" + vid + "-" + Date.now().toString(36) }); image_id = im.image_id; }
+        catch (e) { if (!/40911|Duplicate/i.test(String((e as Error).message))) throw e; image_id = kjente[base]?.image_id || null; }
       }
       kjente[base] = { video_id: vid, image_id }; await setKv("videoer_lastet", JSON.stringify(kjente));
       if (bucket === "annonse-videoer") await db.storage.from("annonse-videoer").remove([String(b.path)]);
