@@ -6,6 +6,7 @@
 #   python3 verktoy/cnb.py shopify salg.json ordre.txt [kampanjer.json]
 #   python3 verktoy/cnb.py annonser annonser.json
 #   python3 verktoy/cnb.py tiktok poster.json [innsikt.txt]
+#   python3 verktoy/cnb.py kundeservice saker.json   -> e-postsaker (retur, bytte, grunn, størrelse)
 #   python3 verktoy/cnb.py lag [ÅÅÅÅ-MM-DD]         -> bygger og krypterer data.enc og state.enc
 #   python3 verktoy/cnb.py status                    -> viser når hver del sist ble oppdatert
 import os, sys, json, gzip, hashlib, subprocess, datetime as dt
@@ -237,8 +238,11 @@ def lag(dato=None):
         p = os.path.join(W, n + '.json')
         if os.path.exists(p): b[n] = json.load(open(p))
     if isinstance(b.get('kamp7'), dict): b['kamp7_periode'] = {k: b['kamp7'].get(k) for k in ('fra', 'til')}; b['kamp7'] = b['kamp7'].get('kampanjer', [])
+    pk = os.path.join(W, 'kundeservice.json')
+    if os.path.exists(pk):
+        K = json.load(open(pk)); b['ks'] = K['saker']; b['ks_info'] = [{'sjekket': K.get('sjekket')}]
     skriv_enc(os.path.join(REPO, 'data.enc'), b)
-    filer = {n: jl(n) for n in ('poster.json', 'kampanjer.json', 'orders_raw.json', 'ordre.json', 'dager.json') + tuple(x for x in ('kamp7.json', 'tiltak.json') if os.path.exists(os.path.join(W, x)))}
+    filer = {n: jl(n) for n in ('poster.json', 'kampanjer.json', 'orders_raw.json', 'ordre.json', 'dager.json') + tuple(x for x in ('kamp7.json', 'tiltak.json', 'kundeservice.json') if os.path.exists(os.path.join(W, x)))}
     filer['video_insights.txt'] = open(os.path.join(W, 'video_insights.txt'), encoding='utf-8').read()
     skriv_enc(os.path.join(REPO, 'state.enc'), {'filer': filer, 'meta': m})
     # sjekk
@@ -255,6 +259,35 @@ def tiltak(fil):
     p = os.path.join(W, 'tiltak.json'); old = json.load(open(p)) if os.path.exists(p) else []
     old = (json.load(open(fil)) + old)[:200]; js('tiltak.json', old); print(len(old), 'tiltak i loggen')
 
+KS_TYPER = ['Retur', 'Bytte', 'Kansellering', 'Spørsmål om størrelse', 'Levering / hvor er pakken', 'Rabatt / betaling', 'Annet']
+KS_GRUNNER = ['For liten / trang', 'For stor', 'For kort', 'For lang', 'Bestilte feil størrelse', 'Passformen / likte ikke modellen',
+              'Ødelagt / feil på varen', 'Feil vare sendt', 'Ombestemt seg', 'Ukjent']
+
+def kundeservice(fil):
+    """kundeservice.json: {"sjekket": "YYYY-MM-DD HH:MM" (valgfri), "saker": [{
+         "id": Gmail-tråd-id, "dato": "YYYY-MM-DD" (første kundemail), "sist": "YYYY-MM-DD" (siste melding),
+         "type": en av KS_TYPER, "grunn": en av KS_GRUNNER (bare retur/bytte/kansellering, ellers null),
+         "ordre": "#1234" eller "", "produkt": "Jeans" | "Hettegenser" | "Begge" | "Ukjent",
+         "strl": "30x32" eller "", "ny_strl": ønsket størrelse ved bytte eller "",
+         "kort": én kort setning om saken (ingen navn, e-post eller adresse),
+         "apen": true hvis kunden venter på svar fra oss, "kilde": "kundeservice@" | "hei@", "lenke": Gmail viewUrl}]}
+    Saker med samme id oppdateres, nye legges til. Navn og e-postadresser lagres aldri."""
+    ny = json.load(open(fil))
+    p = os.path.join(W, 'kundeservice.json')
+    K = json.load(open(p)) if os.path.exists(p) else {'saker': []}
+    by = {s['id']: s for s in K['saker']}
+    for s in ny.get('saker') or []:
+        if s.get('type') not in KS_TYPER: s['type'] = 'Annet'
+        if s['type'] in ('Retur', 'Bytte', 'Kansellering'):
+            if s.get('grunn') not in KS_GRUNNER: s['grunn'] = 'Ukjent'
+        else: s['grunn'] = None
+        for k in ('navn', 'epost', 'email', 'adresse'): s.pop(k, None)
+        by[s['id']] = {**by.get(s['id'], {}), **s}
+    K['saker'] = sorted(by.values(), key=lambda s: (s.get('sist') or s['dato'], s['dato']), reverse=True)
+    K['sjekket'] = ny.get('sjekket') or dt.datetime.now(Z).strftime('%Y-%m-%d %H:%M')
+    js('kundeservice.json', K); meta_sett('kundeservice')
+    print('Kundeservice:', len(K['saker']), 'saker,', sum(1 for s in K['saker'] if s.get('apen')), 'venter på svar')
+
 def status():
     st = les_enc(os.path.join(REPO, 'state.enc'))
     print(json.dumps(st.get('meta', {}), ensure_ascii=False))
@@ -269,5 +302,6 @@ if __name__ == '__main__':
     elif c == 'lag': lag(*(sys.argv[2:3]))
     elif c == 'kamp7': kamp7(sys.argv[2])
     elif c == 'tiltak': tiltak(sys.argv[2])
+    elif c == 'kundeservice': kundeservice(sys.argv[2])
     elif c == 'status': status()
     else: print(__doc__ or open(__file__).read().split('\nimport')[0])
