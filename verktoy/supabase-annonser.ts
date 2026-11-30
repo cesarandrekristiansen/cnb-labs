@@ -376,29 +376,85 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       return json({ tekster, kort: o.kort || "" });
     }
     if (hva === "lag_plan") {
-      // Lager en testplan for nye videoer: celler med land og alder, budsjett fra ukebudsjettet.
+      // Smart testplan: ser på hvordan hver testgruppe har gjort det før, tar ut tapere, gir vinnere mer penger og tester noe nytt hver runde.
       const s = await innst();
       const uke = Number(s.test_uke || 10000);
+      const BE = 3.5; // null-grense ROAS (blandet)
+      const LAND: Record<string, { navn: string; id: string }> = { NO: { navn: "Norge", id: "3144096" }, SE: { navn: "Sverige", id: "2661886" }, DK: { navn: "Danmark", id: "2623032" } };
+      // Alle gruppene vi kan teste. «fast» = standard, «ny» = nye ting vi prøver etter hvert.
+      const POOL: any[] = [
+        { navn: "Norge · menn 18–24", land: "NO", alder: ["AGE_18_24"], modus: "MANUAL", hvorfor: "Hovedmålgruppen (54 % av seerne er 18–24).", fast: true },
+        { navn: "Norge · menn 25–34", land: "NO", alder: ["AGE_25_34"], modus: "MANUAL", hvorfor: "Eldre kjøpere har ofte mer penger.", fast: true },
+        { navn: "Norge · TikTok velger", land: "NO", alder: null, modus: "AUTOMATIC", hvorfor: "TikTok finner selv folk som kjøper.", fast: true },
+        { navn: "Norge · kvinner 18–34 (gave)", land: "NO", alder: ["AGE_18_24", "AGE_25_34"], kjonn: "GENDER_FEMALE", modus: "MANUAL", hvorfor: "52 % av følgerne er kvinner. Kjøper de til kjæresten?", fast: true },
+        { navn: "Sverige · TikTok velger", land: "SE", alder: null, modus: "AUTOMATIC", hvorfor: "6 % av seerne er i Sverige.", fast: true },
+        { navn: "Danmark · TikTok velger", land: "DK", alder: null, modus: "AUTOMATIC", hvorfor: "Naboland, lik smak.", fast: true },
+        { navn: "Norge · menn 35–44", land: "NO", alder: ["AGE_35_44"], modus: "MANUAL", hvorfor: "Nytt: eldre menn med god råd. Aldri testet før." },
+        { navn: "Norge · alle 18–24", land: "NO", alder: ["AGE_18_24"], kjonn: "GENDER_UNLIMITED", modus: "MANUAL", hvorfor: "Nytt: begge kjønn, unge. Videoer med par kan treffe begge." },
+        { navn: "Norge · kvinner 25–34", land: "NO", alder: ["AGE_25_34"], kjonn: "GENDER_FEMALE", modus: "MANUAL", hvorfor: "Nytt: voksne kvinner som kjøper gaver." },
+        { navn: "Norge · menn 18–34", land: "NO", alder: ["AGE_18_24", "AGE_25_34"], modus: "MANUAL", hvorfor: "Nytt: bred gruppe med mer rom for TikTok å finne kjøpere." },
+      ];
+      // 1) Resultater fra tidligere testrunder (per gruppe-navn, hele levetiden).
+      const R: Record<string, any> = {};
+      const kid = await getKv("test_kampanje");
+      if (kid) {
+        const [rep, grp] = await Promise.all([
+          tt("/report/integrated/get/", { advertiser_id: ADV, report_type: "BASIC", data_level: "AUCTION_ADGROUP", dimensions: ["adgroup_id"], metrics: ["adgroup_name", "spend", "complete_payment", "complete_payment_roas"], query_lifetime: true, filtering: [{ field_name: "campaign_ids", filter_type: "IN", filter_value: JSON.stringify([kid]) }], page_size: 200 }).catch(() => ({ list: [] })),
+          spGet("/smart_plus/adgroup/get/").catch(() => []),
+        ]);
+        const gi: Record<string, any> = {}; for (const g of grp) if (g.campaign_id === kid) gi[g.adgroup_id] = g;
+        for (const x of rep.list || []) {
+          const navn = String(x.metrics.adgroup_name || "").split(" · ").slice(1).join(" · ");
+          if (!navn) continue;
+          const brukt = Number(x.metrics.spend), roas = Number(x.metrics.complete_payment_roas);
+          const o = R[navn] ||= { brukt: 0, verdi: 0, kjop: 0, runder: 0, pa: [] as any[] };
+          o.brukt += brukt; o.verdi += brukt * roas; o.kjop += Number(x.metrics.complete_payment); o.runder++;
+          const g = gi[x.dimensions.adgroup_id];
+          if (g && g.operation_status === "ENABLE") o.pa.push({ id: x.dimensions.adgroup_id, budsjett: Number(g.budget) || 0 });
+        }
+      }
+      // Land-tall fra vanlige kampanjer også (30 dager + all historikk).
       const k30 = (await kampanjer(30)).kampanjer;
       const kn = await kunnskap().catch(() => ({ funn: [] }));
-      const landRes: Record<string, { brukt: number; fort: number }> = {};
       const landAv = (n: string) => /sverige|sweden/i.test(n) ? "SE" : /danmark|denmark/i.test(n) ? "DK" : /usa/i.test(n) ? "US" : "NO";
+      const landRes: Record<string, { brukt: number; fort: number }> = {};
       for (const c of k30) { const l = landAv(c.navn); const o = landRes[l] ||= { brukt: 0, fort: 0 }; o.brukt += c.brukt; o.fort += c.fortjeneste; }
-      const LAND: Record<string, { navn: string; id: string }> = { NO: { navn: "Norge", id: "3144096" }, SE: { navn: "Sverige", id: "2661886" }, DK: { navn: "Danmark", id: "2623032" } };
-      const celler: any[] = [
-        { navn: "Norge · menn 18–24", land: "NO", alder: ["AGE_18_24"], modus: "MANUAL", hvorfor: "Hovedmålgruppen. Viser om videoen treffer de yngste kjøperne." },
-        { navn: "Norge · menn 25–34", land: "NO", alder: ["AGE_25_34"], modus: "MANUAL", hvorfor: "Eldre kjøpere har ofte mer penger. Vi vet ennå ikke om de kjøper." },
-        { navn: "Norge · TikTok velger", land: "NO", alder: null, modus: "AUTOMATIC", hvorfor: "TikTok finner selv folk som kjøper. Sammenlignes med de to over." },
-        { navn: "Norge · kvinner 18–34 (gave)", land: "NO", alder: ["AGE_18_24", "AGE_25_34"], kjonn: "GENDER_FEMALE", modus: "MANUAL", hvorfor: "52 % av følgerne er kvinner. Tester om de kjøper til kjæresten eller seg selv." },
-      ];
-      for (const l of ["SE", "DK"]) {
-        const r = landRes[l];
-        const kf = (kn.funn || []).find((f: any) => f.dim === "Land" && f.verdi === LAND[l].navn);
-        if ((kf && kf.sikkerhet !== "lite data" && kf.per100 < -30) || (r && r.brukt >= 1500 && r.fort < -0.3 * r.brukt)) continue; // klart taper-land: hopp over
-        celler.push({ navn: `${LAND[l].navn} · TikTok velger`, land: l, alder: null, modus: "AUTOMATIC", hvorfor: r ? `Har brukt ${Math.round(r.brukt)} kr der, fortjeneste ${Math.round(r.fort)} kr. Testes videre.` : "Nytt land. Testes med lite budsjett." });
-      }
-      const perDag = Math.max(100, Math.floor(uke / 7 / celler.length / 10) * 10);
-      const plan = { laget: new Date().toISOString(), videoer: b.videoer || [], tekst: b.tekst || "", tekster: b.tekster || [], tanker: b.tanker || "", lenke: b.lenke || "", celler: celler.map((c) => ({ ...c, budsjett: perDag, lokasjon: LAND[c.land].id })), per_dag: perDag * celler.length, uke, status: "venter" };
+      const dom = (c: any) => {
+        const r = R[c.navn];
+        if (c.land !== "NO") {
+          const lr = landRes[c.land]; const kf = (kn.funn || []).find((f: any) => f.dim === "Land" && f.verdi === LAND[c.land].navn);
+          if ((kf && kf.sikkerhet !== "lite data" && kf.per100 < -30) || (lr && lr.brukt >= 1500 && lr.fort < -0.3 * lr.brukt)) return { status: "taper", tekst: `${LAND[c.land].navn} har tapt penger før.` };
+        }
+        if (!r || r.brukt < 300) return { status: "ny", tekst: r ? `Lite data ennå (${Math.round(r.brukt)} kr brukt).` : "Ikke testet før." };
+        const roas = r.verdi / r.brukt, fort = Math.round(r.verdi * MARGIN.blandet - r.brukt);
+        const t = `Før: ${Math.round(r.brukt)} kr brukt, ${r.kjop} kjøp, ROAS ${roas.toFixed(1)}, fortjeneste ${fort} kr.`;
+        if ((r.brukt >= 450 && r.kjop === 0) || (r.brukt >= 1000 && roas < 0.5 * BE) || (r.brukt >= 1500 && roas < BE)) return { status: "taper", tekst: t };
+        if (roas >= BE && r.kjop >= 2) return { status: "vinner", tekst: t, sterk: roas >= BE * 1.4 && r.kjop >= 5 };
+        return { status: "usikker", tekst: t };
+      };
+      const vurdert = POOL.map((c) => ({ ...c, ...dom(c) }));
+      const tattUt = vurdert.filter((c) => c.status === "taper");
+      const vinnere = vurdert.filter((c) => c.status === "vinner");
+      const usikre = vurdert.filter((c) => c.status === "usikker");
+      const nyeFaste = vurdert.filter((c) => c.status === "ny" && c.fast);
+      const nyeIdeer = vurdert.filter((c) => c.status === "ny" && !c.fast);
+      // 2) Velg grupper: vinnere + usikre + faste som ikke er testet, så fyll opp med 1–2 nye ideer. Maks 7.
+      let valgt = [...vinnere, ...usikre, ...nyeFaste];
+      const nyePlasser = Math.max(1, Math.min(2, 7 - valgt.length));
+      valgt = [...valgt.slice(0, 7 - Math.min(nyePlasser, nyeIdeer.length)), ...nyeIdeer.slice(0, nyePlasser)].slice(0, 7);
+      // 3) Budsjett: vinnere får dobbelt (sterke vinnere tre ganger), resten likt. Gamle vinner-grupper som fortsatt går, trekkes fra.
+      const behold: any[] = []; let beholdKr = 0;
+      for (const c of vinnere) for (const g of (R[c.navn]?.pa || [])) { behold.push({ navn: c.navn, ...g }); beholdKr += g.budsjett; }
+      const dagKr = Math.max(Math.round(uke / 7 / 2), Math.round(uke / 7 - beholdKr));
+      const vekt = (c: any) => c.status === "vinner" ? (c.sterk ? 3 : 2) : 1;
+      const sum = valgt.reduce((a, c) => a + vekt(c), 0) || 1;
+      const celler = valgt.map((c) => {
+        const budsjett = Math.max(100, Math.floor((dagKr * vekt(c)) / sum / 10) * 10);
+        const merke = c.status === "vinner" ? "Vinner, får mer penger. " : c.status === "ny" && !c.fast ? "" : c.status === "usikker" ? "Usikker, testes igjen. " : "";
+        return { navn: c.navn, land: c.land, alder: c.alder, kjonn: c.kjonn, modus: c.modus, status: c.status, budsjett, lokasjon: LAND[c.land].id, hvorfor: `${merke}${c.tekst} ${c.hvorfor}`.trim() };
+      });
+      const plan = { laget: new Date().toISOString(), videoer: b.videoer || [], tekst: b.tekst || "", tekster: b.tekster || [], tanker: b.tanker || "", lenke: b.lenke || "", celler, per_dag: celler.reduce((a, c) => a + c.budsjett, 0), uke,
+        tatt_ut: tattUt.map((c) => ({ navn: c.navn, hvorfor: c.tekst })), behold, status: "venter" };
       await setKv("plan", JSON.stringify(plan));
       return json({ plan });
     }
@@ -436,6 +492,11 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
         const ad = await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: gid, operation_status: "ENABLE", ad_name: `${dato} · ${c.navn}`, creative_list, ad_text_list: (plan.tekster && plan.tekster.length) ? plan.tekster.map((t: string) => ({ ad_text: t.slice(0, 100) })) : plan.tekst ? [{ ad_text: plan.tekst.slice(0, 100) }] : ma.ad_text_list, landing_page_url_list: plan.lenke ? [{ landing_page_url: plan.lenke }] : ma.landing_page_url_list, ad_configuration: ma.ad_configuration }));
         laget.push({ celle: c.navn, adgroup_id: gid, ad_id: String(ad.smart_plus_ad_id || "") });
       }
+      // Gamle testgrupper som ikke er vinnere, skrus av (nye videoer tar over). Vinnere fortsetter.
+      const holdes = new Set((plan.behold || []).map((g: any) => String(g.id)));
+      const nye = new Set(laget.map((x) => x.adgroup_id));
+      const gamle = (await spGet("/smart_plus/adgroup/get/")).filter((g: any) => g.campaign_id === kid && g.operation_status === "ENABLE" && !nye.has(String(g.adgroup_id)) && !holdes.has(String(g.adgroup_id))).map((g: any) => String(g.adgroup_id));
+      if (gamle.length) { await tt("/smart_plus/adgroup/status/update/", null, { advertiser_id: ADV, adgroup_ids: gamle, operation_status: "DISABLE" }); await logg("Gamle testgrupper skrudd av", { antall: gamle.length, av: "ny testplan godkjent" }); }
       plan.status = "godkjent"; plan.godkjent = new Date().toISOString(); plan.laget_i = laget; plan.kampanje = kid;
       await setKv("plan", JSON.stringify(plan));
       const hist = JSON.parse((await getKv("tester")) || "[]"); hist.unshift({ dato, celler: laget, videoer: plan.videoer.map((v: any) => v.navn) }); await setKv("tester", JSON.stringify(hist.slice(0, 30)));
