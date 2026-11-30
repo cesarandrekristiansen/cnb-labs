@@ -126,13 +126,29 @@ async function autopilot(av: string) {
   }
   const k = (await kampanjer(7)).kampanjer;
   const naa = Date.now();
-  for (const c of k.filter((c: any) => c.status === "Active")) {
+  for (const c of k.filter((c: any) => c.status === "Active" && !/^CNB Test/.test(c.navn))) {
     const ny = c.laget && naa - Date.parse(c.laget.replace(" ", "T") + "Z") < 3 * 864e5;
     let hvorfor = "";
     if (c.brukt >= 450 && !c.kjop && !(ny && c.brukt < 450)) hvorfor = `${Math.round(c.brukt)} kr brukt siste 7 dager uten kjøp`;
     else if (c.brukt >= 1000 && c.roas > 0 && c.roas < c.be * 0.5) hvorfor = `ROAS ${c.roas} er under halvparten av grensen ${c.be}`;
     else if (c.brukt >= 1500 && c.roas < c.be) hvorfor = `ROAS ${c.roas} siste 7 dager er under null-grensen ${c.be} etter ${Math.round(c.brukt)} kr`;
     if (hvorfor) { await settStatus([c.id], "DISABLE"); await logg("Skrudd av", { id: c.id, navn: c.navn, hvorfor, av }); ut.push(`Skrudd av: ${c.navn}`); }
+  }
+  // Testcellene i testkampanjen vurderes én og én (annonsegruppe-nivå).
+  const kid = await getKv("test_kampanje");
+  if (kid) {
+    const rep = await tt("/report/integrated/get/", { advertiser_id: ADV, report_type: "BASIC", data_level: "AUCTION_ADGROUP", dimensions: ["adgroup_id"], metrics: ["adgroup_name", "spend", "complete_payment", "complete_payment_roas"], start_date: dag(6), end_date: dag(0), filtering: [{ field_name: "campaign_ids", filter_type: "IN", filter_value: JSON.stringify([kid]) }], page_size: 200 });
+    const aktive = new Set((await spGet("/smart_plus/adgroup/get/")).filter((g: any) => g.campaign_id === kid && g.operation_status === "ENABLE").map((g: any) => g.adgroup_id));
+    for (const x of rep.list || []) {
+      const id = x.dimensions.adgroup_id; if (!aktive.has(id)) continue;
+      const br = Number(x.metrics.spend), kj = Number(x.metrics.complete_payment), ro = Number(x.metrics.complete_payment_roas), nv = x.metrics.adgroup_name;
+      const be = 1 / MARGIN[produkt(nv)];
+      let hv = "";
+      if (br >= 450 && !kj) hv = `${Math.round(br)} kr brukt uten kjøp`;
+      else if (br >= 1000 && ro < be * 0.5) hv = `ROAS ${ro} er under halvparten av grensen`;
+      else if (br >= 1500 && ro < be) hv = `ROAS ${ro} er under null-grensen etter ${Math.round(br)} kr`;
+      if (hv) { await tt("/smart_plus/adgroup/status/update/", null, { advertiser_id: ADV, adgroup_ids: [id], operation_status: "DISABLE" }); await logg("Test skrudd av", { id, navn: nv, hvorfor: hv, av }); ut.push(`Test skrudd av: ${nv}`); }
+    }
   }
   if (s.auto_skaler) {
     const sist = JSON.parse((await getKv("sist_skalert")) || "{}");
@@ -265,6 +281,80 @@ Deno.serve(async (req) => {
       const t = JSON.parse((await getKv("tagger")) || "{}");
       if (b.sett) { Object.assign(t, b.sett); await setKv("tagger", JSON.stringify(t)); }
       return json({ tagger: t });
+    }
+    if (hva === "lag_plan") {
+      // Lager en testplan for nye videoer: celler med land og alder, budsjett fra ukebudsjettet.
+      const s = await innst();
+      const uke = Number(s.test_uke || 10000);
+      const k30 = (await kampanjer(30)).kampanjer;
+      const landRes: Record<string, { brukt: number; fort: number }> = {};
+      const landAv = (n: string) => /sverige|sweden/i.test(n) ? "SE" : /danmark|denmark/i.test(n) ? "DK" : /usa/i.test(n) ? "US" : "NO";
+      for (const c of k30) { const l = landAv(c.navn); const o = landRes[l] ||= { brukt: 0, fort: 0 }; o.brukt += c.brukt; o.fort += c.fortjeneste; }
+      const LAND: Record<string, { navn: string; id: string }> = { NO: { navn: "Norge", id: "3144096" }, SE: { navn: "Sverige", id: "2661886" }, DK: { navn: "Danmark", id: "2623032" } };
+      const celler: any[] = [
+        { navn: "Norge · menn 18–24", land: "NO", alder: ["AGE_18_24"], modus: "MANUAL", hvorfor: "Hovedmålgruppen. Viser om videoen treffer de yngste kjøperne." },
+        { navn: "Norge · menn 25–34", land: "NO", alder: ["AGE_25_34"], modus: "MANUAL", hvorfor: "Eldre kjøpere har ofte mer penger. Vi vet ennå ikke om de kjøper." },
+        { navn: "Norge · TikTok velger", land: "NO", alder: null, modus: "AUTOMATIC", hvorfor: "TikTok finner selv folk som kjøper. Sammenlignes med de to over." },
+      ];
+      for (const l of ["SE", "DK"]) {
+        const r = landRes[l];
+        if (r && r.brukt >= 1500 && r.fort < -0.3 * r.brukt) continue; // klart taper-land: hopp over
+        celler.push({ navn: `${LAND[l].navn} · TikTok velger`, land: l, alder: null, modus: "AUTOMATIC", hvorfor: r ? `Har brukt ${Math.round(r.brukt)} kr der, fortjeneste ${Math.round(r.fort)} kr. Testes videre.` : "Nytt land. Testes med lite budsjett." });
+      }
+      const perDag = Math.max(100, Math.floor(uke / 7 / celler.length / 10) * 10);
+      const plan = { laget: new Date().toISOString(), videoer: b.videoer || [], tekst: b.tekst || "", lenke: b.lenke || "", celler: celler.map((c) => ({ ...c, budsjett: perDag, lokasjon: LAND[c.land].id })), per_dag: perDag * celler.length, uke, status: "venter" };
+      await setKv("plan", JSON.stringify(plan));
+      return json({ plan });
+    }
+    if (hva === "plan") return json({ plan: JSON.parse((await getKv("plan")) || "null") });
+    if (hva === "avvis_plan") { await db.from("annonse_kv").delete().eq("key", "plan"); return json({ ok: true }); }
+    if (hva === "godkjenn_plan") {
+      const plan = JSON.parse((await getKv("plan")) || "null");
+      if (!plan || plan.status !== "venter") return json({ feil: "Ingen plan venter." }, 400);
+      if (!plan.videoer.length) return json({ feil: "Planen har ingen videoer." }, 400);
+      const rid = () => String(Date.now()) + String(Math.floor(Math.random() * 1e5)).padStart(5, "0");
+      // Mal: den beste annonsegruppen/annonsen som kjører nå (samme piksel, katalog, identitet og tekst).
+      const malGid = String(b.mal || "1883089971056977");
+      const mg = (await tt("/smart_plus/adgroup/get/", { advertiser_id: ADV, filtering: { adgroup_ids: [malGid] } })).list?.[0];
+      const ma = await malAnnonse(malGid);
+      if (!mg || !ma) return json({ feil: "Fant ikke mal-gruppen." }, 400);
+      let kid = await getKv("test_kampanje");
+      if (kid) { const finnes = (await spGet("/smart_plus/campaign/get/")).find((c: any) => c.campaign_id === kid); if (!finnes) kid = null; }
+      if (!kid) {
+        const r = await tt("/smart_plus/campaign/create/", null, { advertiser_id: ADV, request_id: rid(), objective_type: "WEB_CONVERSIONS", sales_destination: "WEBSITE", campaign_name: "CNB Test (autopilot)", budget_mode: "BUDGET_MODE_INFINITE", smart_plus_adgroup_mode: "MULTIPLE", operation_status: "ENABLE" });
+        kid = String(r.campaign_id); await setKv("test_kampanje", kid);
+      }
+      const skip = new Set(["adgroup_id", "adgroup_name", "campaign_id", "campaign_name", "create_time", "modify_time", "secondary_status", "operation_status", "budget", "schedule_start_time", "schedule_end_time", "min_budget", "advertiser_id"]);
+      const base: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(mg)) if (!skip.has(k)) base[k] = v;
+      const dato = new Date().toISOString().slice(0, 10);
+      const laget: any[] = [];
+      for (const c of plan.celler) {
+        const ts: any = { ...(mg.targeting_spec || {}), location_ids: [c.lokasjon], gender: "GENDER_MALE" };
+        if (c.modus === "MANUAL") ts.age_groups = c.alder; else delete ts.age_groups;
+        const g = await tt("/smart_plus/adgroup/create/", null, rens({ ...base, advertiser_id: ADV, request_id: rid(), campaign_id: kid, adgroup_name: `${dato} · ${c.navn}`, operation_status: "ENABLE", budget_mode: "BUDGET_MODE_DYNAMIC_DAILY_BUDGET", budget: c.budsjett, schedule_type: "SCHEDULE_FROM_NOW", schedule_start_time: new Date(Date.now() + 5 * 60e3).toISOString().slice(0, 19).replace("T", " "), targeting_optimization_mode: c.modus, suggestion_audience_enabled: c.modus === "AUTOMATIC" ? false : undefined, targeting_spec: ts }));
+        const gid = String(g.adgroup_id);
+        const id0 = ma.creative_list?.[0]?.creative_info || {};
+        const ident: any = { identity_id: ma.ad_configuration?.identity_id || id0.identity_id, identity_type: ma.ad_configuration?.identity_type || id0.identity_type };
+        const creative_list = plan.videoer.map((v: any) => ({ creative_info: rens({ ad_format: "SINGLE_VIDEO", material_name: String(v.navn || "CNB video").slice(0, 200), video_info: { video_id: v.video_id }, image_info: v.image_id ? [{ web_uri: v.image_id }] : undefined, ...ident }) }));
+        const ad = await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: gid, operation_status: "ENABLE", ad_name: `${dato} · ${c.navn}`, creative_list, ad_text_list: plan.tekst ? [{ ad_text: plan.tekst.slice(0, 100) }] : ma.ad_text_list, landing_page_url_list: plan.lenke ? [{ landing_page_url: plan.lenke }] : ma.landing_page_url_list, ad_configuration: ma.ad_configuration }));
+        laget.push({ celle: c.navn, adgroup_id: gid, ad_id: String(ad.smart_plus_ad_id || "") });
+      }
+      plan.status = "godkjent"; plan.godkjent = new Date().toISOString(); plan.laget_i = laget; plan.kampanje = kid;
+      await setKv("plan", JSON.stringify(plan));
+      const hist = JSON.parse((await getKv("tester")) || "[]"); hist.unshift({ dato, celler: laget, videoer: plan.videoer.map((v: any) => v.navn) }); await setKv("tester", JSON.stringify(hist.slice(0, 30)));
+      await logg("Testplan godkjent", { navn: `${laget.length} tester, ${plan.videoer.length} videoer`, celler: laget.map((x) => x.celle), av: "knapp i appen" });
+      return json({ ok: true, laget });
+    }
+    if (hva === "tester") {
+      const kid = await getKv("test_kampanje");
+      if (!kid) return json({ celler: [] });
+      const [rep, grp] = await Promise.all([
+        tt("/report/integrated/get/", { advertiser_id: ADV, report_type: "BASIC", data_level: "AUCTION_ADGROUP", dimensions: ["adgroup_id"], metrics: ["adgroup_name", "spend", "complete_payment", "complete_payment_roas", "ctr"], start_date: dag(13), end_date: dag(0), filtering: [{ field_name: "campaign_ids", filter_type: "IN", filter_value: JSON.stringify([kid]) }], page_size: 200 }),
+        spGet("/smart_plus/adgroup/get/"),
+      ]);
+      const st: Record<string, string> = {}; for (const g of grp) if (g.campaign_id === kid) st[g.adgroup_id] = g.operation_status;
+      return json({ celler: (rep.list || []).map((x: any) => ({ id: x.dimensions.adgroup_id, navn: x.metrics.adgroup_name, pa: st[x.dimensions.adgroup_id] === "ENABLE", brukt: Number(x.metrics.spend), kjop: Number(x.metrics.complete_payment), roas: Number(x.metrics.complete_payment_roas), fortjeneste: Math.round(Number(x.metrics.spend) * Number(x.metrics.complete_payment_roas) * MARGIN.blandet - Number(x.metrics.spend)) })) });
     }
     if (hva === "liste") {
       if (b.lagre) await setKv("mandagsliste", JSON.stringify({ laget: new Date().toISOString(), ...b.lagre }));
