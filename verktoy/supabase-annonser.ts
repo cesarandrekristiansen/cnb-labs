@@ -391,6 +391,22 @@ Deno.serve(async (req) => {
       }).sort((a: any, c: any) => c.score - a.score || a.i - c.i);
       return json({ rangert: ut });
     }
+    if (hva === "oversett") {
+      // Oversetter en HTML-bit (f.eks. vilkår eller personvern) til et annet språk med Claude. Lagrer svaret i kv så det kan hentes igjen.
+      const key = Deno.env.get("ANTHROPIC_API_KEY");
+      const sprak = String(b.sprak || ""), html = String(b.html || ""), id = String(b.id || "");
+      if (!key || !sprak || !html) return json({ feil: "mangler sprak eller html" }, 400);
+      const prompt = `Oversett denne HTML-teksten fra norsk til ${sprak}. Det er juridisk tekst for nettbutikken CNB (klær). Oversett presist og naturlig, med de vanlige juridiske uttrykkene på ${sprak}. Behold ALL HTML nøyaktig som den er (tagger, lenker, href, id-er). Ikke oversett navn på norske lover, men du kan legge til en kort forklaring i parentes første gang. Ikke endre e-postadresser, adresser, organisasjonsnummer eller lenker. Hvis teksten allerede har en del på ${sprak}, behold den. ${b.notat || ""}
+Svar KUN med den oversatte HTML-en, ingen forklaring.
+
+${html}`;
+      const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 16000, messages: [{ role: "user", content: prompt }] }) }).then((x) => x.json());
+      const ut = (r.content || []).map((c: any) => c.text || "").join("").replace(/^```(?:html)?\s*|\s*```$/g, "").trim();
+      if (!ut) return json({ feil: r.error?.message || "tomt svar" }, 500);
+      if (id) await setKv("oversatt_" + id, ut);
+      return json({ html: ut });
+    }
+    if (hva === "hent_oversatt") return json({ html: await getKv("oversatt_" + String(b.id || "")) });
     if (hva === "husk_videoer") {
       const k = JSON.parse((await getKv("videoer_lastet")) || "{}");
       if (b.sett) { Object.assign(k, b.sett); await setKv("videoer_lastet", JSON.stringify(k)); }
