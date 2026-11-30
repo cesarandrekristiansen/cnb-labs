@@ -203,7 +203,7 @@ function visPlan() {
   const el = document.getElementById('ny-plan'); if (!el) return;
   if (!PLAN || PLAN.status !== 'venter') { el.innerHTML = ''; return; }
   el.innerHTML = `<div class="card hero" style="margin-top:14px"><h2>Testplan: ${PLAN.videoer.length} video(er)</h2><p class="hint">Alle videoene testes i hver gruppe under. TikTok viser mest den videoen som selger best. ${kr(PLAN.per_dag)} om dagen totalt (ukebudsjett for testing: ${kr(PLAN.uke)}). Autopiloten skrur av grupper som ikke selger.</p>` +
-    PLAN.celler.map((c) => `<div class="row"><span class="n">${esc(c.navn)}</span><span class="badge">${kr(c.budsjett)}/dag</span><span class="why">${esc(c.hvorfor)}</span></div>`).join('') +
+    ((PLAN.tekster || []).length ? `<p class="k-l" style="margin-top:10px">Tekstene (TikTok tester dem mot hverandre)</p>` + PLAN.tekster.map((t) => `<div class="idé">«${esc(t)}»</div>`).join('') + (PLAN.kort ? `<p class="k-s">${esc(PLAN.kort)}</p>` : '') : '') + `<p class="k-l" style="margin-top:14px">Gruppene</p>` + PLAN.celler.map((c) => `<div class="row"><span class="n">${esc(c.navn)}</span><span class="badge">${kr(c.budsjett)}/dag</span><span class="why">${esc(c.hvorfor)}</span></div>`).join('') +
     `<div class="acts"><button class="act" data-a="godkjenn_plan" type="button">Godkjenn plan (går live)</button><button class="act red" data-a="avvis_plan" type="button">Forkast</button></div></div>`;
 }
 function visTester() {
@@ -215,10 +215,10 @@ async function initNye() {
   NYE = true;
   const el = document.getElementById('nye');
   if (!TOK) { el.innerHTML = '<h2>Lag nye annonser</h2><p class="empty">Åpne appen med koden først.</p>'; return; }
-  el.innerHTML = `<h2>Last opp nye videoer (TikTok)</h2><p class="hint">Slipp inn videoene. Jeg laster dem opp og lager en <b>testplan</b>: land, alder og budsjett. Ingenting går live før du trykker «Godkjenn plan».</p>
-    <div class="fld"><label for="ny-gr">Kopier tekst og lenke fra (og mål for «Kopier»-knappene)</label><select id="ny-gr"><option>Henter grupper …</option></select></div>
-    <div class="fld"><label for="ny-tekst">Annonsetekst</label><textarea id="ny-tekst" maxlength="100"></textarea></div>
-    <div class="fld"><label for="ny-lenke">Lenke</label><input id="ny-lenke" type="url"></div>
+  el.innerHTML = `<h2>Last opp nye videoer (TikTok)</h2><p class="hint">1) Skriv litt om hva du tenker (valgfritt). 2) Slipp inn videoene. Jeg laster dem opp, skriver annonsetekstene og lager en <b>testplan</b> med land, alder og budsjett. Ingenting går live før du trykker «Godkjenn plan».</p>
+    <details class="av"><summary>Avansert: mål-gruppe for «Kopier»-knappene</summary><div class="fld"><label for="ny-gr">Annonsegruppe</label><select id="ny-gr"><option>Henter grupper …</option></select></div></details>
+    <div class="fld"><label for="ny-tanker">Tankene dine (valgfritt)</label><textarea id="ny-tanker" placeholder="F.eks.: nye hettegensere, vil nå jenter som kjøper til kjæresten, lett julegave-vibe. Jeg skriver tekstene ut fra dette."></textarea></div><input id="ny-tekst" type="hidden">
+    <input id="ny-lenke" type="hidden">
     <div class="drop" id="ny-drop">Slipp videoer her, eller trykk for å velge (1–30 stk)<input id="ny-fil" type="file" accept="video/*" multiple hidden></div>
     <ol class="prog" id="ny-prog"></ol>
     <div id="ny-plan"></div><div id="ny-utkast"></div><div id="ny-creator"></div><div id="ny-tester"></div>`;
@@ -260,7 +260,11 @@ async function lastOpp(filer) {
     } catch (e) { set(i, 'feil: ' + e.message); }
   }
   if (!videoer.length) return;
-  try { PLAN = (await kall({hva: 'lag_plan', videoer, tekst, lenke})).plan; NOTE = {t: `Testplan klar for ${videoer.length} video(er). Se planen under «Last opp nye videoer».`}; }
+  let tekster = [], kort = '';
+  const tanker = (document.getElementById('ny-tanker') || {}).value || '';
+  try { prog.insertAdjacentHTML('beforeend', '<li id="pg-tekst">Skriver annonsetekster …</li>'); const t = await kall({hva: 'skriv_tekster', tanker, videoer, adgroup_id: gid}); tekster = t.tekster || []; kort = t.kort || ''; document.getElementById('pg-tekst').textContent = 'Annonsetekster: klare ✓'; }
+  catch (e) { const li = document.getElementById('pg-tekst'); if (li) li.textContent = 'Tekster: brukte de som kjører fra før (' + e.message + ')'; }
+  try { PLAN = (await kall({hva: 'lag_plan', videoer, tekster, tanker, lenke})).plan; PLAN.kort = kort; NOTE = {t: `Testplan klar for ${videoer.length} video(er). Se planen under «Last opp nye videoer».`}; }
   catch (e) { NOTE = {t: 'Fikk ikke laget planen: ' + e.message, bad: true}; }
   render(); visPlan();
 }

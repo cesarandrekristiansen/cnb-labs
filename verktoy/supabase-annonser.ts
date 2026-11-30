@@ -1,6 +1,6 @@
 // Supabase Edge Function «annonser» for CNB Annonser.
 // Holder TikTok-nøkkelen på serveren. Appen sender bare et avledet passord-token.
-// Secrets i Supabase: TIKTOK_APP_ID, TIKTOK_SECRET, CNB_APP_HASH (+ SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY finnes fra før).
+// Secrets i Supabase: TIKTOK_APP_ID, TIKTOK_SECRET, CNB_APP_HASH, CRON_KEY, ANTHROPIC_API_KEY (+ SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY finnes fra før).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const ADV = "7700645277937778689";
@@ -282,6 +282,36 @@ Deno.serve(async (req) => {
       if (b.sett) { Object.assign(t, b.sett); await setKv("tagger", JSON.stringify(t)); }
       return json({ tagger: t });
     }
+    if (hva === "skriv_tekster") {
+      // Claude skriver annonsetekster ut fra tankene dine, videoene og det vi har lært.
+      const key = Deno.env.get("ANTHROPIC_API_KEY");
+      if (!key) return json({ feil: "Mangler ANTHROPIC_API_KEY i Supabase." }, 400);
+      const liste = JSON.parse((await getKv("mandagsliste")) || "null");
+      const ma = await malAnnonse(String(b.adgroup_id || "1883089971056977"));
+      const tidligere = (ma?.ad_text_list || []).map((x: any) => x.ad_text);
+      const prompt = `Du skriver TikTok-annonsetekster for CNB (Cesar Noir Blix), et norsk klesmerke for unge menn: slim bootcut selvedge-jeans (14,7 oz) og hettegensere. Kundene er norske gutter 18–34. Rabattkoder som finnes: CNB10 (10 %).
+
+Tankene til eieren om disse videoene:
+"""${String(b.tanker || "").slice(0, 1500)}"""
+
+Videoene (navn/merker): ${JSON.stringify((b.videoer || []).map((v: any) => v.navn)).slice(0, 800)}
+Tekster som allerede kjører: ${JSON.stringify(tidligere).slice(0, 600)}
+Det vi har lært: ${JSON.stringify((liste?.laerdom || []).slice(0, 8).map((l: any) => l.tekst)).slice(0, 1500)}
+
+Skriv 5 ulike annonsetekster på norsk. Regler: maks 90 tegn hver, ingen emojis, ingen hashtags, ingen falske påstander (ikke «siste sjanse» eller «utsolgt» hvis det ikke står i tankene), naturlig muntlig tone som en ung nordmann, gjerne en konkret detalj (stoff, passform, pris). Lag variasjon: én med spørsmål, én med kvalitet, én med passform/stil, én med sosialt bevis, én fri.
+Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setning om hva du gikk for"}`;
+      const r = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model: "claude-sonnet-5-5", max_tokens: 800, messages: [{ role: "user", content: prompt }] }),
+      }).then((x) => x.json());
+      const txt = (r.content || []).map((c: any) => c.text || "").join("");
+      const m = txt.match(/\{[\s\S]*\}/);
+      if (!m) return json({ feil: "Fikk ikke tekster fra Claude: " + (r.error?.message || txt.slice(0, 200)) }, 500);
+      const o = JSON.parse(m[0]);
+      const tekster = (o.tekster || []).map((t: string) => String(t).replace(/[#]/g, "").trim().slice(0, 100)).filter(Boolean).slice(0, 5);
+      return json({ tekster, kort: o.kort || "" });
+    }
     if (hva === "lag_plan") {
       // Lager en testplan for nye videoer: celler med land og alder, budsjett fra ukebudsjettet.
       const s = await innst();
@@ -302,7 +332,7 @@ Deno.serve(async (req) => {
         celler.push({ navn: `${LAND[l].navn} · TikTok velger`, land: l, alder: null, modus: "AUTOMATIC", hvorfor: r ? `Har brukt ${Math.round(r.brukt)} kr der, fortjeneste ${Math.round(r.fort)} kr. Testes videre.` : "Nytt land. Testes med lite budsjett." });
       }
       const perDag = Math.max(100, Math.floor(uke / 7 / celler.length / 10) * 10);
-      const plan = { laget: new Date().toISOString(), videoer: b.videoer || [], tekst: b.tekst || "", lenke: b.lenke || "", celler: celler.map((c) => ({ ...c, budsjett: perDag, lokasjon: LAND[c.land].id })), per_dag: perDag * celler.length, uke, status: "venter" };
+      const plan = { laget: new Date().toISOString(), videoer: b.videoer || [], tekst: b.tekst || "", tekster: b.tekster || [], tanker: b.tanker || "", lenke: b.lenke || "", celler: celler.map((c) => ({ ...c, budsjett: perDag, lokasjon: LAND[c.land].id })), per_dag: perDag * celler.length, uke, status: "venter" };
       await setKv("plan", JSON.stringify(plan));
       return json({ plan });
     }
@@ -337,7 +367,7 @@ Deno.serve(async (req) => {
         const id0 = ma.creative_list?.[0]?.creative_info || {};
         const ident: any = { identity_id: ma.ad_configuration?.identity_id || id0.identity_id, identity_type: ma.ad_configuration?.identity_type || id0.identity_type };
         const creative_list = plan.videoer.map((v: any) => ({ creative_info: rens({ ad_format: "SINGLE_VIDEO", material_name: String(v.navn || "CNB video").slice(0, 200), video_info: { video_id: v.video_id }, image_info: v.image_id ? [{ web_uri: v.image_id }] : undefined, ...ident }) }));
-        const ad = await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: gid, operation_status: "ENABLE", ad_name: `${dato} · ${c.navn}`, creative_list, ad_text_list: plan.tekst ? [{ ad_text: plan.tekst.slice(0, 100) }] : ma.ad_text_list, landing_page_url_list: plan.lenke ? [{ landing_page_url: plan.lenke }] : ma.landing_page_url_list, ad_configuration: ma.ad_configuration }));
+        const ad = await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: gid, operation_status: "ENABLE", ad_name: `${dato} · ${c.navn}`, creative_list, ad_text_list: (plan.tekster && plan.tekster.length) ? plan.tekster.map((t: string) => ({ ad_text: t.slice(0, 100) })) : plan.tekst ? [{ ad_text: plan.tekst.slice(0, 100) }] : ma.ad_text_list, landing_page_url_list: plan.lenke ? [{ landing_page_url: plan.lenke }] : ma.landing_page_url_list, ad_configuration: ma.ad_configuration }));
         laget.push({ celle: c.navn, adgroup_id: gid, ad_id: String(ad.smart_plus_ad_id || "") });
       }
       plan.status = "godkjent"; plan.godkjent = new Date().toISOString(); plan.laget_i = laget; plan.kampanje = kid;
