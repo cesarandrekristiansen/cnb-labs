@@ -44,7 +44,9 @@ async function tt(path: string, params: Record<string, unknown> | null, body?: u
 }
 // Fortjeneste etter varer, toll, frakt, gebyr, mva og returer (fra «CNB fortjeneste per vare», 30. nov 2026).
 // Andel av salget (inkl. mva) dere sitter igjen med før annonser: hettegenser 269,5/894, jeans 316,5/1178.
-const MARGIN: Record<string, number> = { hettegenser: 269.5 / 894, jeans: 316.5 / 1178, blandet: 0.285 };
+// Fortjeneste per krone salg. Fra 30. nov 2026: alle får 10 % rabatt på alt (automatisk i kassen), så tallene regnes etter 10 % rabatt
+// til Cesar sier noe annet. Null-grense ROAS: hettegenser 3,1 · jeans 3,6 · blandet 3,35.
+const MARGIN: Record<string, number> = { hettegenser: 1 / 3.1, jeans: 1 / 3.6, blandet: 1 / 3.35 };
 const produkt = (navn: string) => /hoodie|hette/i.test(navn) ? "hettegenser" : /bootcut|jeans|denim/i.test(navn) ? "jeans" : "blandet";
 const dag = (d: number) => new Date(Date.now() + 3600e3 - d * 864e5).toISOString().slice(0, 10);
 
@@ -458,7 +460,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       // Smart testplan: ser på hvordan hver testgruppe har gjort det før, tar ut tapere, gir vinnere mer penger og tester noe nytt hver runde.
       const s = await innst();
       const uke = Number(s.test_uke || 10000);
-      const BE = 3.5; // null-grense ROAS (blandet)
+      const BE = Math.round((1 / MARGIN.blandet) * 100) / 100; // null-grense ROAS (blandet, etter 10 % rabatt)
       const LAND: Record<string, { navn: string; id: string }> = { NO: { navn: "Norge", id: "3144096" }, SE: { navn: "Sverige", id: "2661886" }, DK: { navn: "Danmark", id: "2623032" } };
       // Alle gruppene vi kan teste. «fast» = standard, «ny» = nye ting vi prøver etter hvert.
       const POOL: any[] = [

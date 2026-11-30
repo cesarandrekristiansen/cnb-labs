@@ -99,7 +99,7 @@ details.av{margin-top:12px}details.av summary{cursor:pointer;font-size:13px;font
 </div>
 <script>
 // ---- regler (endres her) ----
-const BE = {TikTok: 3.5, Meta: 4.9};   // TikTok: snitt. Hver TikTok-kampanje får egen grense fra serveren (hettegenser 3,32, jeans 3,72).   // ROAS der annonsen går i null etter mva, varer, toll, frakt, gebyr (Meta: + 10 % til partneren)
+const BE = {TikTok: 3.35, Meta: 4.9};   // TikTok: snitt etter 10 % rabatt på alt (fra 30.11.2026). Hver kampanje får egen grense fra serveren (hettegenser 3,1, jeans 3,6).
 const MIN_TEST = 400;                    // kr brukt før en kampanje vurderes
 const AV_UTEN_SALG = 450;                // kr brukt uten kjøp -> skru av
 const SKALER = 1.3;                      // ROAS over 1,3 × grensen + minst 3 kjøp -> foreslå mer budsjett
@@ -419,6 +419,7 @@ function render() {
   document.getElementById('logg').innerHTML = `<h2>Hva som har skjedd</h2>` + (T.length ? T.slice(0, 10).map((t) => `<div class="row"><span class="n"><span class="chip">${esc(t.plattform)}</span>${esc(t.navn)}</span><span class="badge bad">${esc(t.hva)}</span><span class="why">${esc(t.tid)} · ${esc(t.hvorfor)}</span></div>`).join('') : `<p class="empty">Ingenting er skrudd av ennå.${av.length ? ' ' + av.length + ' kampanje(r) står på lista og skrus av ved neste sjekk.' : ''}</p>`);
   document.getElementById('regler').innerHTML = `<h2>Reglene</h2><ul class="rules">
     <li>En kampanje får bruke ${kr(MIN_TEST)} før den vurderes.</li>
+    <li><b>Regnes etter 10 % rabatt på alt</b> (gjelder fra 30. nov). Null-grense: hettegenser ROAS 3,1 · jeans 3,6. Endres når du sier fra.</li>
     <li><b>Skrus av automatisk</b> hvis den har brukt ${kr(AV_UTEN_SALG)} uten kjøp, ROAS er under halvparten av grensen etter ${kr(1000)}, eller ROAS er under null-grensen etter ${kr(1500)} (siste 7 dager).</li>
     <li><b>Mer budsjett</b> foreslås når ROAS er over ${dec(SKALER)} × grensen og den har minst 3 kjøp. Maks +20 % om gangen. Det skjer bare når du sier ja.</li>
     <li>Nye annonser går aldri live før du har sagt «publiser».</li>
