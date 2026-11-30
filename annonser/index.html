@@ -102,7 +102,7 @@ const kr = (v) => v == null || isNaN(v) ? '—' : nf(Math.round(v)) + ' kr';
 const dec = (v, d = 1) => v == null || isNaN(v) ? '—' : String(Math.round(v * 10 ** d) / 10 ** d).replace('.', ',');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const FN = 'https://tinrwyhbnfgcckfbmkrl.supabase.co/functions/v1/annonser';
-let B = null; let P = 7; let TOK = null; let LIVE = null; let LIVEERR = null; let LOGG = []; let NOTE = null; let NYE = false; let UTKAST = []; let AUTO = null; let KREA = null; let LISTE = null; let SPOR = null; let CREATOR = []; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
+let B = null; let P = 7; let TOK = null; let LIVE = null; let LIVEERR = null; let LOGG = []; let NOTE = null; let NYE = false; let UTKAST = []; let AUTO = null; let KREA = null; let LISTE = null; let SPOR = null; let CREATOR = []; let TAGG = {}; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
 
 function dom(c) {
   const bud = c.budsjett ? kr(c.budsjett) + '/dag' : null;
@@ -157,9 +157,12 @@ function renderBeste() {
   const el = document.getElementById('beste');
   if (!KREA) { el.innerHTML = '<h2>Videoene i annonsene</h2><p class="empty">Henter …</p>'; return; }
   const v = KREA.slice(0, 12);
-  el.innerHTML = `<h2>Videoene i annonsene</h2><p class="hint">Siste 30 dager. Fortjeneste er etter varer, frakt, mva, returer og annonser. «Hold 2 s» er hvor mange som så mer enn 2 sekunder.</p>` + v.map((x) => `<div class="row"><span class="n">${esc(x.kampanje)}</span><span class="badge ${x.fortjeneste > 0 ? 'good' : x.brukt > 450 && !x.kjop ? 'bad' : 'wait'}">${x.fortjeneste > 0 ? 'Tjener' : 'Taper'}</span>
+  const grp = {}; for (const x of KREA) { const t = TAGG[x.video_id]; if (!t) continue; for (const [k, lab] of [['type', 'Type'], ['personer', 'Personer'], ['lys', 'Lys'], ['tekst', 'Tekst'], ['produkt', 'Produkt']]) { const key = lab + ': ' + (k === 'personer' ? t[k] + ' pers' : t[k]); const o = grp[key] ||= {brukt: 0, fort: 0, n: 0}; o.brukt += x.brukt; o.fort += x.fortjeneste; o.n++; } }
+  const typer = Object.entries(grp).filter(([, o]) => o.brukt > 300).sort((a, b) => b[1].fort / b[1].brukt - a[1].fort / a[1].brukt);
+  const typeHtml = typer.length ? `<h2 style="margin-top:18px">Hva slags video tjener mest</h2><p class="hint">Jeg ser på hver video og merker den selv (type, personer, lys, tekst). Fortjeneste per 100 kr brukt.</p>` + typer.slice(0, 12).map(([k, o]) => `<div class="row"><span class="n">${esc(k)}</span><span class="badge ${o.fort > 0 ? 'good' : 'bad'}">${o.fort > 0 ? '+' : ''}${Math.round(o.fort / o.brukt * 100)} kr</span><span class="nums"><span>${o.n} video(er)</span><span>Brukt <b>${kr(o.brukt)}</b></span><span>Fortjeneste <b>${kr(o.fort)}</b></span></span></div>`).join('') : '';
+  el.innerHTML = `<h2>Videoene i annonsene</h2><p class="hint">Siste 30 dager. Fortjeneste er etter varer, frakt, mva, returer og annonser. «Hold 2 s» er hvor mange som så mer enn 2 sekunder.</p>` + v.map((x) => `<div class="row"><span class="n">${esc(TAGG[x.video_id] ? TAGG[x.video_id].navn : x.kampanje)}</span><span class="badge ${x.fortjeneste > 0 ? 'good' : x.brukt > 450 && !x.kjop ? 'bad' : 'wait'}">${x.fortjeneste > 0 ? 'Tjener' : 'Taper'}</span>
     <span class="nums"><span>Fortjeneste <b class="${x.fortjeneste >= 0 ? 'good' : 'bad'}">${kr(x.fortjeneste)}</b></span><span>Brukt <b>${kr(x.brukt)}</b></span><span>Kjøp <b>${nf(x.kjop)}</b></span><span>ROAS <b>${dec(x.roas, 2)}</b></span><span>Hold 2 s <b>${x.hold2s ?? '—'} %</b></span><span>Klikk <b>${dec(x.ctr, 2)} %</b></span></span>
-    ${x.fortjeneste > 0 && x.video_id ? `<span class="acts"><button class="act" data-a="kopier" data-v="${esc(x.video_id)}" data-i="${esc(x.image_id || '')}" data-n="${esc(x.kampanje)}" type="button">Kopier til valgt gruppe (utkast)</button></span>` : ''}</div>`).join('') + `<p class="k-s">«Kopier» legger videoen som et nytt utkast i gruppen du har valgt under «Lag nye annonser», med tekstene fra den gruppen. Bra for å teste en vinner i et nytt land.</p>`;
+    ${x.fortjeneste > 0 && x.video_id ? `<span class="acts"><button class="act" data-a="kopier" data-v="${esc(x.video_id)}" data-i="${esc(x.image_id || '')}" data-n="${esc(x.kampanje)}" type="button">Kopier til valgt gruppe (utkast)</button></span>` : ''}</div>`).join('') + `<p class="k-s">«Kopier» legger videoen som et nytt utkast i gruppen du har valgt under «Lag nye annonser», med tekstene fra den gruppen. Bra for å teste en vinner i et nytt land.</p>` + typeHtml;
 }
 function renderLand() {
   const el = document.getElementById('land'); if (!LIVE) { el.innerHTML = ''; return; }
@@ -180,7 +183,8 @@ function renderSporing() {
 }
 async function hentEkstra() {
   if (!TOK) return;
-  const [a, k, l, s, c] = await Promise.allSettled([kall({hva: 'innstillinger'}), kall({hva: 'kreativer', dager: 30}), kall({hva: 'liste'}), kall({hva: 'sporing'}), kall({hva: 'creator_videoer'})]);
+  const [a, k, l, s, c, tg] = await Promise.allSettled([kall({hva: 'innstillinger'}), kall({hva: 'kreativer', dager: 30}), kall({hva: 'liste'}), kall({hva: 'sporing'}), kall({hva: 'creator_videoer'}), kall({hva: 'tagger'})]);
+  if (tg.status === 'fulfilled') TAGG = tg.value.tagger || {};
   if (a.status === 'fulfilled') AUTO = a.value; if (k.status === 'fulfilled') KREA = k.value.kreativer; if (l.status === 'fulfilled') LISTE = l.value.liste; if (s.status === 'fulfilled') SPOR = s.value; if (c.status === 'fulfilled') CREATOR = c.value.filer || [];
   renderAuto(); renderListe(); renderBeste(); renderSporing(); visCreator();
 }
