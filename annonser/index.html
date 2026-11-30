@@ -168,14 +168,14 @@ async function lastOpp(filer) {
     } catch (e) { set(i, 'feil: ' + e.message); }
   }
   if (!videoer.length) return;
-  try { const r = await kall({hva: 'lag_annonser', adgroup_id: gid, tekst, lenke, videoer}); NOTE = {t: `${r.ad_ids.length} annonse(r) laget som utkast. Sjekk lista under, og trykk «Publiser» når du er klar.`}; }
+  try { const r = await kall({hva: 'lag_annonser', adgroup_id: gid, tekst, lenke, videoer}); NOTE = {t: `Utkast laget med ${r.videoer} video(er). TikTok tester dem mot hverandre når du trykker «Publiser».`}; }
   catch (e) { NOTE = {t: 'Fikk ikke laget annonsene: ' + e.message, bad: true}; }
   render(); await visUtkast();
 }
 async function visUtkast() {
   const el = document.getElementById('ny-utkast'); if (!el) return;
   try { UTKAST = (await kall({hva: 'utkast'})).utkast; } catch (e) { UTKAST = []; }
-  el.innerHTML = UTKAST.length ? `<h2 style="margin-top:18px">Utkast som venter (${UTKAST.length})</h2>` + UTKAST.map((u) => `<div class="row"><span class="n">${esc(u.navn)}</span><span class="badge wait">Utkast</span><span class="why">${esc(u.gruppe)}</span></div>`).join('') + `<div class="acts"><button class="act" data-a="publiser" type="button">Publiser alle ${UTKAST.length}</button></div>` : '';
+  el.innerHTML = UTKAST.length ? `<h2 style="margin-top:18px">Utkast som venter (${UTKAST.length})</h2>` + UTKAST.map((u) => `<div class="row"><span class="n">${esc(u.navn)}</span><span class="badge wait">Utkast</span><span class="why">${esc(u.gruppe)} · ${u.videoer} video(er)</span></div>`).join('') + `<div class="acts"><button class="act" data-a="publiser" type="button">Publiser ${UTKAST.length === 1 ? 'utkastet' : 'alle ' + UTKAST.length}</button></div>` : '';
 }
 async function kall(body) {
   const r = await fetch(FN, {method: 'POST', headers: {'content-type': 'application/json', 'x-cnb': TOK}, body: JSON.stringify(body)});
@@ -195,7 +195,7 @@ document.addEventListener('click', async (ev) => {
   b.disabled = true; b.textContent = 'Jobber …';
   try {
     if (b.dataset.a === 'publiser') {
-      await kall({hva: 'publiser', ad_ids: UTKAST.map((u) => u.id)}); NOTE = {t: `Publisert: ${UTKAST.length} annonse(r) er nå live.`}; await visUtkast();
+      await kall({hva: 'publiser', ad_ids: UTKAST.map((u) => u.id)}); NOTE = {t: 'Publisert. Annonsen er nå live hos TikTok (den går gjennom TikToks godkjenning først).'}; await visUtkast();
     } else if (b.dataset.a === 'alle') {
       const K = (LIVE ? LIVE.kampanjer : []).map((c) => ({...c, d: dom(c)})).filter((c) => c.d.ask && c.budsjett);
       for (const c of K) await kall({hva: 'budsjett', id: c.id});
