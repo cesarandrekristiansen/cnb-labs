@@ -46,6 +46,11 @@ h2{font-size:19px;font-weight:800;margin:0 0 6px}.hint{font-size:14px;color:var(
 .ask code{background:var(--soft);padding:2px 6px;font-size:14px}
 .rules{font-size:14px;line-height:1.6;margin:0;padding-left:20px}
 .empty{font-size:14px;color:var(--mute)}
+.acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.act{font:inherit;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:9px 12px;border:1px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer}
+.act.sure{background:var(--ink);color:#fff}.act.red{border-color:var(--bad);color:var(--bad)}.act.red.sure{background:var(--bad);color:#fff}.act:disabled{opacity:.45;cursor:default}
+.live{font-size:12px;color:var(--mute)}.live b{color:var(--ok)}
+.note{border-left:3px solid var(--ok);padding:10px 12px;font-size:14px;background:var(--soft)}.note.bad{border-color:var(--bad)}
 .gate{max-width:400px;margin:12vh auto 0;display:flex;flex-direction:column;gap:14px}
 .gate h1{font-size:30px;font-weight:800;margin:0}.gate p{margin:0;color:var(--mute);font-size:15px;line-height:1.5}
 .gate label{font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;margin-top:10px}
@@ -82,7 +87,8 @@ const nf = (v) => v == null || isNaN(v) ? '—' : new Intl.NumberFormat('nb-NO',
 const kr = (v) => v == null || isNaN(v) ? '—' : nf(Math.round(v)) + ' kr';
 const dec = (v, d = 1) => v == null || isNaN(v) ? '—' : String(Math.round(v * 10 ** d) / 10 ** d).replace('.', ',');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-let B = null; let P = 7; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
+const FN = 'https://tinrwyhbnfgcckfbmkrl.supabase.co/functions/v1/annonser';
+let B = null; let P = 7; let TOK = null; let LIVE = null; let LIVEERR = null; let LOGG = []; let NOTE = null; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
 
 function dom(c) {
   const bud = c.budsjett ? kr(c.budsjett) + '/dag' : null;
@@ -101,6 +107,43 @@ function dom(c) {
   const cpa = c.kjop ? c.brukt / c.kjop : null;
   return {k: 'Følg med', cls: 'wait', why: cpa ? `${c.kjop} kjøp, ${kr(cpa)} per kjøp. Meta viser ikke ROAS her, sjekk salg i Shopify.` : 'For lite data.'};
 }
+
+function knapper(c) {
+  if (c.plattform !== 'TikTok' || !c.id || !TOK) return '';
+  const on = /active/i.test(c.status || '');
+  let h = `<span class="acts">`;
+  h += on ? `<button class="act red" data-a="av" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">Skru av</button>` : `<button class="act" data-a="pa" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">Skru på</button>`;
+  if (on && c.budsjett) h += `<button class="act" data-a="budsjett" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">+20 % budsjett (${kr(c.budsjett)} → ${kr(Math.round(c.budsjett * 1.2))})</button>`;
+  return h + `</span>`;
+}
+async function kall(body) {
+  const r = await fetch(FN, {method: 'POST', headers: {'content-type': 'application/json', 'x-cnb': TOK}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({feil: 'Svar uten innhold (' + r.status + ')'}));
+  if (!r.ok || j.feil) throw new Error(j.feil || ('Feil ' + r.status));
+  return j;
+}
+async function hentLive() {
+  if (!TOK) return;
+  try { const [t, l] = await Promise.all([kall({hva: 'tall', dager: P}), kall({hva: 'logg'})]); LIVE = t; LOGG = l.logg || []; LIVEERR = null; }
+  catch (e) { LIVE = null; LIVEERR = /ikke koblet/i.test(e.message) ? 'TikTok er ikke koblet til ennå. Viser tallene fra siste sjekk.' : 'Fikk ikke hentet live fra TikTok: ' + e.message; }
+  render();
+}
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('.act'); if (!b || b.disabled) return;
+  if (!b.classList.contains('sure')) { b.classList.add('sure'); b.dataset.t = b.textContent; b.textContent = 'Trykk igjen for å bekrefte'; setTimeout(() => { if (b.isConnected && b.classList.contains('sure')) { b.classList.remove('sure'); b.textContent = b.dataset.t; } }, 4000); return; }
+  b.disabled = true; b.textContent = 'Jobber …';
+  try {
+    if (b.dataset.a === 'alle') {
+      const K = (LIVE ? LIVE.kampanjer : []).map((c) => ({...c, d: dom(c)})).filter((c) => c.d.ask && c.budsjett);
+      for (const c of K) await kall({hva: 'budsjett', id: c.id});
+      NOTE = {t: `Ferdig: +20 % budsjett på ${K.length} kampanje(r).`};
+    } else {
+      const j = await kall({hva: b.dataset.a, id: b.dataset.id, navn: b.dataset.n});
+      NOTE = {t: b.dataset.a === 'av' ? `Skrudd av: ${b.dataset.n}` : b.dataset.a === 'pa' ? `Skrudd på: ${b.dataset.n}` : `Budsjett økt: ${b.dataset.n} (${kr(j.fra)} → ${kr(j.til)} per dag)`};
+    }
+  } catch (e) { NOTE = {t: 'Det gikk ikke: ' + e.message, bad: true}; }
+  await hentLive();
+});
 
 function render() {
   const d = B.dager || []; const last = d.reduce((a, r) => r.dato > a ? r.dato : a, '');
@@ -124,29 +167,33 @@ function render() {
     ['Igjen etter alt', kr(igjen), 'etter mva, varer, frakt, gebyr og annonser'],
   ].map(([l, v2, sub]) => `<div class="card"><p class="k-l">${l}</p><div class="k-v ${l === 'Igjen etter alt' ? (igjen >= 0 ? 'good' : 'bad') : ''}">${v2}</div><div class="k-s">${sub}</div></div>`).join('');
   // kampanjer
-  const K = (B.kamp7 || []).map((c) => ({...c, d: dom(c)}));
-  const per = B.kamp7_periode ? `${B.kamp7_periode.fra} – ${B.kamp7_periode.til}` : 'siste 7 dager';
+  const base = (B.kamp7 || []).filter((c) => !(LIVE && c.plattform === 'TikTok'));
+  const K = base.concat(LIVE ? LIVE.kampanjer : []).map((c) => ({...c, d: dom(c)}));
+  const per = LIVE ? `TikTok: ${LIVE.fra} – ${LIVE.til}, hentet live kl. ${new Date(LIVE.hentet).toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit'})}` : (B.kamp7_periode ? `${B.kamp7_periode.fra} – ${B.kamp7_periode.til}` : 'siste 7 dager');
   const ask = K.filter((c) => c.d.ask), av = K.filter((c) => c.d.auto);
-  document.getElementById('venter').innerHTML = `<h2>Venter på deg</h2>` + (ask.length ? `<p class="hint">Dette gjør jeg ikke uten at du sier ja.</p>` + ask.map((c, i) => `<div class="row"><span class="n">${i + 1}. ${esc(c.plattform)} · ${esc(c.navn)}</span><span class="badge good">Skaler</span><span class="why">${esc(c.d.why)}</span></div>`).join('') + `<div class="ask">Vil du godkjenne? Skriv til Claude: <code>godkjenn ${ask.map((c, i) => i + 1).join(', ')}</code></div>` : `<p class="empty">Ingenting akkurat nå. Når en kampanje er klar for mer budsjett, dukker den opp her.</p>`);
+  document.getElementById('venter').innerHTML = `<h2>Venter på deg</h2>` + (ask.length ? `<p class="hint">Dette gjør jeg ikke uten at du sier ja.</p>` + ask.map((c, i) => `<div class="row"><span class="n">${i + 1}. ${esc(c.plattform)} · ${esc(c.navn)}</span><span class="badge good">Skaler</span><span class="why">${esc(c.d.why)}</span></div>`).join('') + (ask.some((c) => c.id && c.budsjett) ? `<div class="acts"><button class="act" data-a="alle" type="button">Godkjenn alle (+20 % budsjett)</button></div>` : `<div class="ask">Vil du godkjenne? Skriv til Claude: <code>godkjenn ${ask.map((c, i) => i + 1).join(', ')}</code></div>`) : `<p class="empty">Ingenting akkurat nå. Når en kampanje er klar for mer budsjett, dukker den opp her.</p>`);
   const order = {'Skru av': 0, 'Skaler': 1, 'Vinner': 2, 'Følg med': 3, 'Vent': 4, 'Av': 5};
   const rows = K.filter((c) => c.d.k !== 'Av' || c.brukt > 0).sort((a, b) => (order[a.d.k] - order[b.d.k]) || (b.brukt - a.brukt));
-  document.getElementById('kamp').innerHTML = `<h2>Kampanjer</h2><p class="hint">${esc(per)}. ROAS er det TikTok selv måler. Grensen for å tjene penger er ${dec(BE.TikTok)} på TikTok og ${dec(BE.Meta)} på Meta.</p>` +
+  document.getElementById('kamp').innerHTML = `<h2>Kampanjer</h2>${NOTE ? `<p class="note ${NOTE.bad ? 'bad' : ''}">${esc(NOTE.t)}</p>` : ''}${LIVEERR ? `<p class="note bad">${esc(LIVEERR)}</p>` : ''}<p class="hint">${esc(per)}. ROAS er det TikTok selv måler. Grensen for å tjene penger er ${dec(BE.TikTok)} på TikTok og ${dec(BE.Meta)} på Meta.</p>` +
     (rows.length ? rows.map((c) => `<div class="row"><span class="n"><span class="chip">${esc(c.plattform)}</span>${esc(c.navn)}</span><span class="badge ${c.d.cls}">${esc(c.d.k)}</span>
       <span class="nums"><span>Brukt <b>${kr(c.brukt)}</b></span><span>Kjøp <b>${nf(c.kjop)}</b></span><span>ROAS <b>${dec(c.roas, 2)}</b></span><span>Per kjøp <b>${c.kjop ? kr(c.brukt / c.kjop) : '—'}</b></span>${c.ctr ? `<span>Klikk <b>${esc(c.ctr)}</b></span>` : ''}${c.budsjett ? `<span>Budsjett <b>${kr(c.budsjett)}/dag</b></span>` : ''}</span>
-      <span class="why">${esc(c.d.why)}</span></div>`).join('') : '<p class="empty">Ingen kampanjer ennå.</p>');
+      <span class="why">${esc(c.d.why)}</span>${knapper(c)}</div>`).join('') : '<p class="empty">Ingen kampanjer ennå.</p>');
   document.getElementById('nye').innerHTML = `<h2>Lag nye annonser</h2><p class="hint">Du lager videoene. Jeg lager annonsene.</p>
     <ol class="steps"><li>Legg videoene i mappen <b>CNB Annonser</b> på PC-en (i Dokumenter). Gjerne 5–30 stykker.</li><li>Skriv til Claude: <b>«lag annonser»</b>.</li><li>Jeg lager én test per video på TikTok og Meta, med ${kr(150)} om dagen hver, og viser deg lista.</li><li>Du svarer <b>«publiser»</b>. Ingenting går live før det.</li></ol>
     <div class="ask">Etter 3–4 dager skrur jeg av de som ikke selger, og foreslår å flytte pengene til vinnerne.</div>`;
-  const T = B.tiltak || [];
-  document.getElementById('logg').innerHTML = `<h2>Skrudd av automatisk</h2>` + (T.length ? T.slice(0, 30).map((t) => `<div class="row"><span class="n"><span class="chip">${esc(t.plattform)}</span>${esc(t.navn)}</span><span class="badge bad">${esc(t.hva)}</span><span class="why">${esc(t.tid)} · ${esc(t.hvorfor)}</span></div>`).join('') : `<p class="empty">Ingenting er skrudd av ennå.${av.length ? ' ' + av.length + ' kampanje(r) står på lista og skrus av ved neste sjekk.' : ''}</p>`);
+  const T = LOGG.map((l) => ({plattform: 'TikTok', navn: (l.detaljer && (l.detaljer.navn || l.detaljer.id)) || '', hva: l.hva, tid: new Date(l.tid).toLocaleString('nb-NO', {dateStyle: 'short', timeStyle: 'short'}), hvorfor: l.detaljer && l.detaljer.fra ? `${kr(l.detaljer.fra)} → ${kr(l.detaljer.til)} per dag` : (l.detaljer && l.detaljer.av) || ''})).concat(B.tiltak || []);
+  document.getElementById('logg').innerHTML = `<h2>Logg</h2>` + (T.length ? T.slice(0, 30).map((t) => `<div class="row"><span class="n"><span class="chip">${esc(t.plattform)}</span>${esc(t.navn)}</span><span class="badge bad">${esc(t.hva)}</span><span class="why">${esc(t.tid)} · ${esc(t.hvorfor)}</span></div>`).join('') : `<p class="empty">Ingenting er skrudd av ennå.${av.length ? ' ' + av.length + ' kampanje(r) står på lista og skrus av ved neste sjekk.' : ''}</p>`);
   document.getElementById('regler').innerHTML = `<h2>Reglene</h2><ul class="rules">
     <li>En kampanje får bruke ${kr(MIN_TEST)} før den vurderes.</li>
     <li><b>Skrus av automatisk</b> hvis den har brukt ${kr(AV_UTEN_SALG)} uten kjøp, eller ROAS er under halvparten av grensen etter ${kr(1000)}.</li>
     <li><b>Mer budsjett</b> foreslås når ROAS er over ${dec(SKALER)} × grensen og den har minst 3 kjøp. Maks +20 % om gangen. Det skjer bare når du sier ja.</li>
     <li>Nye annonser går aldri live før du har sagt «publiser».</li>
-    <li>Sjekkes flere ganger om dagen når PC-en er på.</li></ul>`;
+    <li>TikTok-tallene hentes live fra TikTok hver gang du åpner appen. Knappene virker med en gang.</li><li>Meta sjekkes flere ganger om dagen når PC-en er på.</li></ul>`;
 }
-document.querySelectorAll('#periode button').forEach((b) => b.addEventListener('click', () => { P = Number(b.dataset.p); try { localStorage.setItem('cnbads_p', P); } catch (e) {} render(); }));
+document.querySelectorAll('#periode button').forEach((b) => b.addEventListener('click', () => { P = Number(b.dataset.p); try { localStorage.setItem('cnbads_p', P); } catch (e) {} render(); hentLive(); }));
+
+// ---- TikTok-tilkobling: send koden videre til serveren ----
+(function () { const q = new URLSearchParams(location.search); if (q.get('auth_code')) { location.replace(FN + '?' + q.toString()); throw new Error('videre'); } if (q.get('tiktok')) { NOTE = q.get('tiktok') === 'ok' ? {t: 'TikTok er koblet til. Knappene virker nå.'} : {t: 'TikTok-tilkoblingen feilet. Prøv igjen.', bad: true}; history.replaceState(null, '', location.pathname); } })();
 
 // ---- lås (samme kode som CNB Labs) ----
 (function () {
@@ -159,17 +206,18 @@ document.querySelectorAll('#periode button').forEach((b) => b.addEventListener('
   async function getFile() { if (file) return file; const r = await fetch('../data.enc?t=' + Date.now(), {cache: 'no-store'}); if (!r.ok) throw new Error('Fant ikke tallene (' + r.status + ')'); return (file = new Uint8Array(await r.arrayBuffer())); }
   async function deriveRaw(pass, salt) { const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256'}, base, 256)); }
   async function decrypt(raw, buf) { const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']); const plain = await crypto.subtle.decrypt({name: 'AES-GCM', iv: buf.slice(16, 28)}, key, buf.slice(28)); return JSON.parse(await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text()); }
-  function open(b) { B = b; show(false); document.getElementById('stamp').textContent = 'Oppdatert ' + (b.kilder && b.kilder.annonser ? b.kilder.annonser : b.laget); render(); }
+  async function settTok(raw) { const h = await crypto.subtle.digest('SHA-256', raw); TOK = [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, '0')).join(''); }
+  function open(b) { B = b; show(false); document.getElementById('stamp').textContent = 'Oppdatert ' + (b.kilder && b.kilder.annonser ? b.kilder.annonser : b.laget); render(); hentLive(); }
   function gateHtml(msg, err) {
     gate.innerHTML = '<h1>CNB Annonser</h1><p>Skriv inn koden. Det er den samme som til CNB Labs.</p><label for="kode">Kode</label><input id="kode" type="password" autocomplete="current-password" autocapitalize="off"><button type="button">Åpne</button>' + (msg ? `<div class="msg ${err ? 'err' : ''}">${esc(msg)}</div>` : '');
     const i = gate.querySelector('input'), b = gate.querySelector('button');
     const go = async () => { const pass = i.value.trim(); if (!pass) return; b.disabled = true; b.textContent = 'Åpner …';
-      try { const buf = await getFile(); const raw = await deriveRaw(pass, buf.slice(0, 16)); const bundle = await decrypt(raw, buf); try { localStorage.setItem(KEY, b64(raw)); } catch (e) {} open(bundle); }
+      try { const buf = await getFile(); const raw = await deriveRaw(pass, buf.slice(0, 16)); const bundle = await decrypt(raw, buf); try { localStorage.setItem(KEY, b64(raw)); } catch (e) {} await settTok(raw); open(bundle); }
       catch (e) { gateHtml(e && e.name === 'OperationError' ? 'Feil kode. Prøv igjen.' : 'Noe gikk galt: ' + (e.message || e), true); } };
     b.addEventListener('click', go); i.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); }); show(true); setTimeout(() => i.focus(), 50);
   }
   (async () => { let saved = null; try { saved = localStorage.getItem(KEY); } catch (e) {} if (!saved) return gateHtml();
-    try { open(await decrypt(ub64(saved), await getFile())); } catch (e) { try { localStorage.removeItem(KEY); } catch (x) {} gateHtml('Skriv inn koden på nytt.'); } })();
+    try { const bundle = await decrypt(ub64(saved), await getFile()); await settTok(ub64(saved)); open(bundle); } catch (e) { try { localStorage.removeItem(KEY); } catch (x) {} gateHtml('Skriv inn koden på nytt.'); } })();
   document.getElementById('logout').addEventListener('click', () => { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); });
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
