@@ -42,6 +42,10 @@ async function tt(path: string, params: Record<string, unknown> | null, body?: u
   if (j.code !== 0) throw new Error(`TikTok: ${j.message} (${j.code})`);
   return j.data;
 }
+// Fortjeneste etter varer, toll, frakt, gebyr, mva og returer (fra «CNB fortjeneste per vare», 30. nov 2026).
+// Andel av salget (inkl. mva) dere sitter igjen med før annonser: hettegenser 269,5/894, jeans 316,5/1178.
+const MARGIN: Record<string, number> = { hettegenser: 269.5 / 894, jeans: 316.5 / 1178, blandet: 0.285 };
+const produkt = (navn: string) => /hoodie|hette/i.test(navn) ? "hettegenser" : /bootcut|jeans|denim/i.test(navn) ? "jeans" : "blandet";
 const dag = (d: number) => new Date(Date.now() + 3600e3 - d * 864e5).toISOString().slice(0, 10);
 
 async function spGet(path: string) {
@@ -80,6 +84,9 @@ async function kampanjer(dager: number) {
       cpm: Number(m.cpm), visninger: Number(m.impressions), klikk: Number(m.clicks), ctr: m.ctr + "%",
       laget: i.create_time || null,
     };
+  }).map((r: any) => {
+    const pr = produkt(r.navn), mg = MARGIN[pr];
+    return { ...r, produkt: pr, be: Math.round((1 / mg) * 100) / 100, fortjeneste: Math.round(r.brukt * (r.roas || 0) * mg - r.brukt) };
   }).filter((r: any) => r.brukt > 0 || r.status === "Active");
   return { fra: dag(dager - 1), til: dag(0), hentet: new Date().toISOString(), kampanjer: rows };
 }
@@ -88,6 +95,101 @@ async function malAnnonse(gid: string) {
   return (d.list || []).find((x: any) => x.operation_status === "ENABLE") || (d.list || [])[0] || null;
 }
 const rens = (o: unknown) => JSON.parse(JSON.stringify(o, (_k, v) => (v === null ? undefined : v)), (_k, v) => (Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined) : v));
+
+const STD = { maks_dag: 2500, min_roas: 2.5, maks_tap: 1500, auto_skaler: false, nodbrems_auto: false };
+async function innst() { return { ...STD, ...JSON.parse((await getKv("innstillinger")) || "{}") }; }
+async function iDag() {
+  const d = await tt("/report/integrated/get/", { advertiser_id: ADV, report_type: "BASIC", data_level: "AUCTION_ADVERTISER", dimensions: ["stat_time_day"], metrics: ["spend", "complete_payment", "total_complete_payment_rate", "complete_payment_roas"], start_date: dag(0), end_date: dag(0) });
+  const m = d.list?.[0]?.metrics || {};
+  return { brukt: Number(m.spend || 0), roas: Number(m.complete_payment_roas || 0), kjop: Number(m.complete_payment || 0) };
+}
+async function settStatus(ids: string[], st: "ENABLE" | "DISABLE") {
+  for (let i = 0; i < ids.length; i += 20) await tt("/smart_plus/campaign/status/update/", null, { advertiser_id: ADV, campaign_ids: ids.slice(i, i + 20), operation_status: st });
+}
+async function nodbrems(hvorfor: string) {
+  const k = (await spGet("/smart_plus/campaign/get/")).filter((x: any) => x.operation_status === "ENABLE");
+  const ids = k.map((x: any) => x.campaign_id);
+  if (ids.length) await settStatus(ids, "DISABLE");
+  await setKv("nodbrems", JSON.stringify({ tid: new Date().toISOString(), ids, hvorfor }));
+  await logg("Nødbrems", { antall: ids.length, hvorfor, navn: k.map((x: any) => x.campaign_name).join(", ") });
+  return ids.length;
+}
+async function autopilot(av: string) {
+  const s = await innst();
+  const ut: string[] = [];
+  if ((await getKv("nodbrems"))) return { ut: ["Nødbremsen er på. Ingenting gjort."] };
+  const d = await iDag();
+  const tapIDag = d.brukt - d.brukt * d.roas * MARGIN.blandet;
+  if (s.nodbrems_auto && (d.brukt > s.maks_dag * 1.15 || (d.brukt > 800 && tapIDag > s.maks_tap))) {
+    const n = await nodbrems(d.brukt > s.maks_dag * 1.15 ? `Brukt ${Math.round(d.brukt)} kr i dag, over grensen ${s.maks_dag} kr` : `Tap i dag ca. ${Math.round(tapIDag)} kr, over grensen ${s.maks_tap} kr`);
+    return { ut: [`Nødbrems: ${n} kampanjer skrudd av.`] };
+  }
+  const k = (await kampanjer(7)).kampanjer;
+  const naa = Date.now();
+  for (const c of k.filter((c: any) => c.status === "Active")) {
+    const ny = c.laget && naa - Date.parse(c.laget.replace(" ", "T") + "Z") < 3 * 864e5;
+    let hvorfor = "";
+    if (c.brukt >= 450 && !c.kjop && !(ny && c.brukt < 450)) hvorfor = `${Math.round(c.brukt)} kr brukt siste 7 dager uten kjøp`;
+    else if (c.brukt >= 1000 && c.roas > 0 && c.roas < c.be * 0.5) hvorfor = `ROAS ${c.roas} er under halvparten av grensen ${c.be}`;
+    if (hvorfor) { await settStatus([c.id], "DISABLE"); await logg("Skrudd av", { id: c.id, navn: c.navn, hvorfor, av }); ut.push(`Skrudd av: ${c.navn}`); }
+  }
+  if (s.auto_skaler) {
+    const sist = JSON.parse((await getKv("sist_skalert")) || "{}");
+    const aktive = k.filter((c: any) => c.status === "Active" && !ut.includes(`Skrudd av: ${c.navn}`));
+    let total = aktive.reduce((a: number, c: any) => a + (c.budsjett || 0), 0);
+    for (const c of aktive) {
+      if (!(c.roas >= Math.max(c.be * 1.3, s.min_roas) && c.kjop >= 3 && c.budsjett)) continue;
+      if (sist[c.id] && naa - sist[c.id] < 23 * 3600e3) continue;
+      const okning = Math.round(c.budsjett * 0.2);
+      if (total + okning > s.maks_dag) { ut.push(`Ikke økt (taket ${s.maks_dag} kr/dag): ${c.navn}`); continue; }
+      const r = await okBudsjett(c.id, av); total += okning; sist[c.id] = naa;
+      ut.push(`Budsjett +20 %: ${c.navn} (${r.fra} → ${r.til} kr)`);
+    }
+    await setKv("sist_skalert", JSON.stringify(sist));
+  }
+  await setKv("autopilot_sist", JSON.stringify({ tid: new Date().toISOString(), ut, iDag: d }));
+  return { ut, iDag: d };
+}
+async function okBudsjett(id: string, av: string) {
+  const k = (await spGet("/smart_plus/campaign/get/")).find((x: any) => x.campaign_id === id);
+  if (!k) throw new Error("Fant ikke kampanjen");
+  if (k.budget_mode !== "BUDGET_MODE_INFINITE" && Number(k.budget) > 0) {
+    const nytt = Math.round(Number(k.budget) * 1.2);
+    await tt("/smart_plus/campaign/update/", null, { advertiser_id: ADV, campaign_id: id, budget: nytt });
+    await logg("Budsjett +20 %", { id, navn: k.campaign_name, fra: Number(k.budget), til: nytt, av });
+    return { fra: Number(k.budget), til: nytt };
+  }
+  const gr = (await spGet("/smart_plus/adgroup/get/")).filter((g: any) => g.campaign_id === id && g.operation_status === "ENABLE" && Number(g.budget) > 0);
+  if (!gr.length) throw new Error("Fant ikke noe budsjett å øke på denne kampanjen.");
+  const fra = gr.reduce((a: number, g: any) => a + Number(g.budget), 0);
+  await tt("/smart_plus/adgroup/budget/update/", null, { advertiser_id: ADV, budget: gr.map((g: any) => ({ adgroup_id: g.adgroup_id, budget: Math.round(Number(g.budget) * 1.2) })) });
+  const til = gr.reduce((a: number, g: any) => a + Math.round(Number(g.budget) * 1.2), 0);
+  await logg("Budsjett +20 %", { id, navn: k.campaign_name, fra, til, av });
+  return { fra, til };
+}
+async function kreativer(dager: number) {
+  const rep = await tt("/report/integrated/get/", {
+    advertiser_id: ADV, report_type: "BASIC", data_level: "AUCTION_AD", dimensions: ["ad_id"],
+    metrics: ["ad_name", "campaign_name", "spend", "complete_payment", "complete_payment_roas", "ctr", "video_watched_2s", "video_play_actions", "average_video_play", "impressions"],
+    start_date: dag(dager - 1), end_date: dag(0), page_size: 500,
+  });
+  const rows = (rep.list || []).filter((x: any) => Number(x.metrics.spend) > 0);
+  const ids = rows.map((x: any) => x.dimensions.ad_id);
+  const info: Record<string, any> = {};
+  for (let i = 0; i < ids.length; i += 100) {
+    const d = await tt("/ad/get/", { advertiser_id: ADV, page_size: 100, filtering: { ad_ids: ids.slice(i, i + 100) } });
+    for (const a of d.list || []) info[a.ad_id] = a;
+  }
+  const perVideo: Record<string, any> = {};
+  for (const x of rows) {
+    const a = info[x.dimensions.ad_id] || {}; const m = x.metrics; const v = a.video_id || x.dimensions.ad_id;
+    const o = perVideo[v] ||= { video_id: a.video_id || null, image_id: a.image_ids?.[0] || null, navn: m.ad_name, kampanje: m.campaign_name, adgroup_id: a.adgroup_id, brukt: 0, kjop: 0, verdi: 0, visninger: 0, avspill: 0, s2: 0, klikk: 0 };
+    o.brukt += Number(m.spend); o.kjop += Number(m.complete_payment); o.verdi += Number(m.spend) * Number(m.complete_payment_roas);
+    o.visninger += Number(m.impressions); o.avspill += Number(m.video_play_actions); o.s2 += Number(m.video_watched_2s); o.klikk += Number(m.impressions) * Number(m.ctr) / 100;
+  }
+  return Object.values(perVideo).map((o: any) => ({ ...o, roas: o.brukt ? Math.round((o.verdi / o.brukt) * 100) / 100 : 0, per_kjop: o.kjop ? Math.round(o.brukt / o.kjop) : null, hold2s: o.avspill ? Math.round((o.s2 / o.avspill) * 100) : null, ctr: o.visninger ? Math.round((o.klikk / o.visninger) * 10000) / 100 : null, fortjeneste: Math.round(o.verdi * MARGIN[produkt(o.kampanje + " " + o.navn)] - o.brukt) }))
+    .sort((a: any, b: any) => b.fortjeneste - a.fortjeneste);
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -108,7 +210,13 @@ Deno.serve(async (req) => {
     return Response.redirect(APP + "?tiktok=feil", 302);
   }
 
-  // 2) Alt annet krever koden til appen.
+  // 2) Timeplanen i databasen kjører autopiloten hver time.
+  const cron = req.headers.get("x-cron") || "";
+  if (cron && cron === Deno.env.get("CRON_KEY")) {
+    try { return json(await autopilot("autopilot (hver time)")); } catch (e) { await logg("Autopilot feilet", { feil: String((e as Error).message || e) }); return json({ feil: String(e) }, 500); }
+  }
+
+  // 3) Alt annet krever koden til appen.
   const tok = req.headers.get("x-cnb") || "";
   if (!tok || (await sha(tok)) !== Deno.env.get("CNB_APP_HASH")) return json({ feil: "Ikke tilgang" }, 401);
 
@@ -123,23 +231,45 @@ Deno.serve(async (req) => {
       await logg(hva === "av" ? "Skrudd av" : "Skrudd på", { id, navn: b.navn, av: "knapp i appen" });
       return json({ ok: true });
     }
-    if (hva === "budsjett") {
-      const id = String(b.id);
-      const k = (await spGet("/smart_plus/campaign/get/")).find((x: any) => x.campaign_id === id);
-      if (!k) return json({ feil: "Fant ikke kampanjen" }, 404);
-      if (k.budget_mode !== "BUDGET_MODE_INFINITE" && Number(k.budget) > 0) {
-        const nytt = Math.round(Number(k.budget) * 1.2);
-        await tt("/smart_plus/campaign/update/", null, { advertiser_id: ADV, campaign_id: id, budget: nytt });
-        await logg("Budsjett +20 %", { id, navn: k.campaign_name, fra: Number(k.budget), til: nytt, av: "knapp i appen" });
-        return json({ ok: true, fra: Number(k.budget), til: nytt });
+    if (hva === "budsjett") return json({ ok: true, ...(await okBudsjett(String(b.id), "knapp i appen")) });
+    if (hva === "innstillinger") {
+      if (b.sett) await setKv("innstillinger", JSON.stringify({ ...(await innst()), ...b.sett }));
+      return json({ innstillinger: await innst(), nodbrems: JSON.parse((await getKv("nodbrems")) || "null"), sist: JSON.parse((await getKv("autopilot_sist")) || "null") });
+    }
+    if (hva === "autopilot") return json(await autopilot("autopilot (knapp i appen)"));
+    if (hva === "nodbrems") return json({ ok: true, antall: await nodbrems("Trykket på nødbremsen i appen") });
+    if (hva === "start_igjen") {
+      const n = JSON.parse((await getKv("nodbrems")) || "null");
+      if (n?.ids?.length) await settStatus(n.ids, "ENABLE");
+      await db.from("annonse_kv").delete().eq("key", "nodbrems");
+      await logg("Startet igjen etter nødbrems", { antall: n?.ids?.length || 0 });
+      return json({ ok: true, antall: n?.ids?.length || 0 });
+    }
+    if (hva === "kreativer") return json({ kreativer: await kreativer(Math.min(Number(b.dager) || 30, 30)) });
+    if (hva === "land") {
+      const d = await tt("/report/integrated/get/", { advertiser_id: ADV, report_type: "AUDIENCE", data_level: "AUCTION_ADVERTISER", dimensions: ["country_code"], metrics: ["spend", "complete_payment", "complete_payment_roas", "impressions"], start_date: dag(29), end_date: dag(0), page_size: 50 });
+      return json({ land: (d.list || []).map((x: any) => ({ land: x.dimensions.country_code, brukt: Number(x.metrics.spend), kjop: Number(x.metrics.complete_payment), roas: Number(x.metrics.complete_payment_roas), fortjeneste: Math.round(Number(x.metrics.spend) * Number(x.metrics.complete_payment_roas) * MARGIN.blandet - Number(x.metrics.spend)) })).filter((x: any) => x.brukt > 0).sort((a: any, b: any) => b.brukt - a.brukt) });
+    }
+    if (hva === "sporing") {
+      const d = await tt("/report/integrated/get/", { advertiser_id: ADV, report_type: "BASIC", data_level: "AUCTION_ADVERTISER", dimensions: ["stat_time_day"], metrics: ["spend", "complete_payment", "clicks"], start_date: dag(6), end_date: dag(0) });
+      const sum = (k: string) => (d.list || []).reduce((a: number, x: any) => a + Number(x.metrics[k] || 0), 0);
+      return json({ kjop: sum("complete_payment"), klikk: sum("clicks"), brukt: sum("spend") });
+    }
+    if (hva === "liste") {
+      if (b.lagre) await setKv("mandagsliste", JSON.stringify({ laget: new Date().toISOString(), ...b.lagre }));
+      return json({ liste: JSON.parse((await getKv("mandagsliste")) || "null") });
+    }
+    if (hva === "creator_videoer") {
+      const { data: v } = await db.from("videos").select("id,url,status,creator_id,created_at,creators(name,handle)").order("created_at", { ascending: false }).limit(100);
+      const { data: filer } = await db.storage.from("creator-files").list("", { limit: 100 });
+      const alle: any[] = [];
+      for (const mappe of filer || []) {
+        const { data: f } = await db.storage.from("creator-files").list(mappe.name, { limit: 100 });
+        for (const x of f || []) if (/\.(mp4|mov|webm|m4v)$/i.test(x.name)) alle.push({ path: `${mappe.name}/${x.name}`, creator_id: mappe.name, laget: x.created_at, mb: Math.round((x.metadata?.size || 0) / 1e6) });
       }
-      const gr = (await spGet("/smart_plus/adgroup/get/")).filter((g: any) => g.campaign_id === id && g.operation_status === "ENABLE" && Number(g.budget) > 0);
-      if (!gr.length) return json({ feil: "Fant ikke noe budsjett å øke på denne kampanjen." }, 400);
-      const fra = gr.reduce((a: number, g: any) => a + Number(g.budget), 0);
-      await tt("/smart_plus/adgroup/budget/update/", null, { advertiser_id: ADV, budget: gr.map((g: any) => ({ adgroup_id: g.adgroup_id, budget: Math.round(Number(g.budget) * 1.2) })) });
-      const til = gr.reduce((a: number, g: any) => a + Math.round(Number(g.budget) * 1.2), 0);
-      await logg("Budsjett +20 %", { id, navn: k.campaign_name, fra, til, av: "knapp i appen" });
-      return json({ ok: true, fra, til });
+      const navn: Record<string, string> = {};
+      for (const x of v || []) if (x.creators) navn[x.creator_id] = (x.creators as any).name || (x.creators as any).handle;
+      return json({ filer: alle.map((x) => ({ ...x, creator: navn[x.creator_id] || "Creator" })) });
     }
 
     if (hva === "grupper") {
@@ -160,7 +290,8 @@ Deno.serve(async (req) => {
       return json({ path, url: data.signedUrl });
     }
     if (hva === "til_tiktok") {
-      const { data: s, error } = await db.storage.from("annonse-videoer").createSignedUrl(String(b.path), 3600);
+      const bucket = b.bucket === "creator-files" ? "creator-files" : "annonse-videoer";
+      const { data: s, error } = await db.storage.from(bucket).createSignedUrl(String(b.path), 3600);
       if (error) throw error;
       const v = await tt("/file/video/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", video_url: s.signedUrl, file_name: String(b.path).slice(0, 90), auto_bind_enabled: true });
       const vid = (Array.isArray(v) ? v[0] : v).video_id;
@@ -175,7 +306,7 @@ Deno.serve(async (req) => {
         const im = await tt("/file/image/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", image_url: cover, file_name: "cover-" + vid });
         image_id = im.image_id;
       }
-      await db.storage.from("annonse-videoer").remove([String(b.path)]);
+      if (bucket === "annonse-videoer") await db.storage.from("annonse-videoer").remove([String(b.path)]);
       return json({ video_id: vid, image_id });
     }
     if (hva === "lag_annonser") {

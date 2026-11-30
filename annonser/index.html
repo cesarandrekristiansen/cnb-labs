@@ -55,6 +55,10 @@ h2{font-size:19px;font-weight:800;margin:0 0 6px}.hint{font-size:14px;color:var(
 .fld textarea{min-height:80px;resize:vertical}
 .drop{border:2px dashed #bbb;padding:26px 16px;text-align:center;font-size:15px;color:var(--mute);cursor:pointer}.drop.over{border-color:var(--ink);color:var(--ink)}
 .prog{font-size:13px;line-height:1.7;margin:10px 0 0;padding-left:18px}
+.sw{display:flex;align-items:center;gap:10px;font-size:15px;margin:0 0 12px}.sw input{width:20px;height:20px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.brems{font:inherit;font-size:13px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;padding:16px;width:100%;border:0;background:var(--bad);color:#fff;cursor:pointer;margin-top:8px}
+.idé{border-bottom:1px solid var(--line);padding:10px 0;font-size:15px;line-height:1.5}
 .note{border-left:3px solid var(--ok);padding:10px 12px;font-size:14px;background:var(--soft)}.note.bad{border-color:var(--bad)}
 .gate{max-width:400px;margin:12vh auto 0;display:flex;flex-direction:column;gap:14px}
 .gate h1{font-size:30px;font-weight:800;margin:0}.gate p{margin:0;color:var(--mute);font-size:15px;line-height:1.5}
@@ -77,13 +81,18 @@ h2{font-size:19px;font-weight:800;margin:0 0 6px}.hint{font-size:14px;color:var(
   <section class="grid" id="kpi"></section>
   <section class="card" id="venter"></section>
   <section class="card" id="kamp"></section>
+  <section class="card" id="auto"></section>
+  <section class="card" id="liste"></section>
+  <section class="card" id="beste"></section>
   <section class="card" id="nye"></section>
+  <section class="card" id="land"></section>
+  <section class="card" id="sporing"></section>
   <section class="card" id="logg"></section>
   <section class="card" id="regler"></section>
 </div>
 <script>
 // ---- regler (endres her) ----
-const BE = {TikTok: 3.2, Meta: 4.9};   // ROAS der annonsen går i null etter mva, varer, toll, frakt, gebyr (Meta: + 10 % til partneren)
+const BE = {TikTok: 3.5, Meta: 4.9};   // TikTok: snitt. Hver TikTok-kampanje får egen grense fra serveren (hettegenser 3,32, jeans 3,72).   // ROAS der annonsen går i null etter mva, varer, toll, frakt, gebyr (Meta: + 10 % til partneren)
 const MIN_TEST = 400;                    // kr brukt før en kampanje vurderes
 const AV_UTEN_SALG = 450;                // kr brukt uten kjøp -> skru av
 const SKALER = 1.3;                      // ROAS over 1,3 × grensen + minst 3 kjøp -> foreslå mer budsjett
@@ -93,11 +102,11 @@ const kr = (v) => v == null || isNaN(v) ? '—' : nf(Math.round(v)) + ' kr';
 const dec = (v, d = 1) => v == null || isNaN(v) ? '—' : String(Math.round(v * 10 ** d) / 10 ** d).replace('.', ',');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const FN = 'https://tinrwyhbnfgcckfbmkrl.supabase.co/functions/v1/annonser';
-let B = null; let P = 7; let TOK = null; let LIVE = null; let LIVEERR = null; let LOGG = []; let NOTE = null; let NYE = false; let UTKAST = []; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
+let B = null; let P = 7; let TOK = null; let LIVE = null; let LIVEERR = null; let LOGG = []; let NOTE = null; let NYE = false; let UTKAST = []; let AUTO = null; let KREA = null; let LISTE = null; let SPOR = null; let CREATOR = []; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
 
 function dom(c) {
   const bud = c.budsjett ? kr(c.budsjett) + '/dag' : null;
-  const be = BE[c.plattform] || 3.2;
+  const be = c.be || BE[c.plattform] || 3.2;
   const aktiv = /active|aktiv/i.test(c.status || '');
   const roas = c.roas;
   if (!aktiv) return {k: 'Av', cls: '', why: 'Står av.'};
@@ -121,6 +130,63 @@ function knapper(c) {
   if (on && c.budsjett) h += `<button class="act" data-a="budsjett" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">+20 % budsjett (${kr(c.budsjett)} → ${kr(Math.round(c.budsjett * 1.2))})</button>`;
   return h + `</span>`;
 }
+function renderAuto() {
+  const el = document.getElementById('auto'); if (!TOK || !AUTO) { el.innerHTML = '<h2>Autopilot</h2><p class="empty">Henter …</p>'; return; }
+  const i = AUTO.innstillinger, nb = AUTO.nodbrems, sist = AUTO.sist;
+  el.innerHTML = `<h2>Autopilot</h2><p class="hint">Sjekker TikTok hver time, også når PC-en er av. Skrur alltid av klare tapere. Resten styrer du her.</p>
+    ${nb ? `<p class="note bad">Nødbremsen er på siden ${new Date(nb.tid).toLocaleString('nb-NO', {dateStyle: 'short', timeStyle: 'short'})}: ${esc(nb.hvorfor)}. ${nb.ids.length} kampanje(r) står av.</p><div class="acts"><button class="act" data-a="start_igjen" type="button">Start dem igjen</button></div>` : ''}
+    <label class="sw"><input type="checkbox" id="ap-skaler" ${i.auto_skaler ? 'checked' : ''}> Øk vinnere med 20 % om dagen selv (innenfor taket)</label>
+    <label class="sw"><input type="checkbox" id="ap-brems" ${i.nodbrems_auto ? 'checked' : ''}> Nødbrems av seg selv hvis grensene sprekker</label>
+    <div class="two">
+      <div class="fld"><label for="ap-maks">Maks annonser per dag (kr)</label><input id="ap-maks" type="number" min="0" step="50" value="${i.maks_dag}"></div>
+      <div class="fld"><label for="ap-tap">Maks tap per dag (kr)</label><input id="ap-tap" type="number" min="0" step="50" value="${i.maks_tap}"></div>
+      <div class="fld"><label for="ap-roas">Laveste ROAS for å øke</label><input id="ap-roas" type="number" min="0" step="0.1" value="${i.min_roas}"></div>
+    </div>
+    <div class="acts"><button class="act" data-a="lagre_auto" type="button">Lagre</button><button class="act" data-a="kjor_auto" type="button">Kjør sjekken nå</button></div>
+    ${sist ? `<p class="k-s">Sist sjekket ${new Date(sist.tid).toLocaleString('nb-NO', {dateStyle: 'short', timeStyle: 'short'})}: ${sist.ut && sist.ut.length ? esc(sist.ut.join(' · ')) : 'ingenting å gjøre'}. I dag brukt ${kr(sist.iDag && sist.iDag.brukt)}.</p>` : ''}
+    ${nb ? '' : `<button class="brems" data-a="nodbrems" type="button">Nødbrems: skru av alle TikTok-kampanjer</button>`}`;
+  el.querySelectorAll('.brems').forEach((b) => b.classList.add('act', 'red'));
+}
+function renderListe() {
+  const el = document.getElementById('liste');
+  if (!LISTE) { el.innerHTML = `<h2>Mandagsliste</h2><p class="empty">Den første lista kommer mandag morgen. Den bygger på hvilke videoer som har gitt mest fortjeneste.</p>`; return; }
+  el.innerHTML = `<h2>Lag disse videoene</h2><p class="hint">Laget ${new Date(LISTE.laget).toLocaleDateString('nb-NO')}. ${esc(LISTE.intro || '')}</p>` + (LISTE.ideer || []).map((x, n) => `<div class="idé"><b>${n + 1}. ${esc(x.tittel)}</b><br>${esc(x.hvordan || '')}${x.hvorfor ? `<br><span class="k-s">${esc(x.hvorfor)}</span>` : ''}</div>`).join('');
+}
+function renderBeste() {
+  const el = document.getElementById('beste');
+  if (!KREA) { el.innerHTML = '<h2>Videoene i annonsene</h2><p class="empty">Henter …</p>'; return; }
+  const v = KREA.slice(0, 12);
+  el.innerHTML = `<h2>Videoene i annonsene</h2><p class="hint">Siste 30 dager. Fortjeneste er etter varer, frakt, mva, returer og annonser. «Hold 2 s» er hvor mange som så mer enn 2 sekunder.</p>` + v.map((x) => `<div class="row"><span class="n">${esc(x.kampanje)}</span><span class="badge ${x.fortjeneste > 0 ? 'good' : x.brukt > 450 && !x.kjop ? 'bad' : 'wait'}">${x.fortjeneste > 0 ? 'Tjener' : 'Taper'}</span>
+    <span class="nums"><span>Fortjeneste <b class="${x.fortjeneste >= 0 ? 'good' : 'bad'}">${kr(x.fortjeneste)}</b></span><span>Brukt <b>${kr(x.brukt)}</b></span><span>Kjøp <b>${nf(x.kjop)}</b></span><span>ROAS <b>${dec(x.roas, 2)}</b></span><span>Hold 2 s <b>${x.hold2s ?? '—'} %</b></span><span>Klikk <b>${dec(x.ctr, 2)} %</b></span></span>
+    ${x.fortjeneste > 0 && x.video_id ? `<span class="acts"><button class="act" data-a="kopier" data-v="${esc(x.video_id)}" data-i="${esc(x.image_id || '')}" data-n="${esc(x.kampanje)}" type="button">Kopier til valgt gruppe (utkast)</button></span>` : ''}</div>`).join('') + `<p class="k-s">«Kopier» legger videoen som et nytt utkast i gruppen du har valgt under «Lag nye annonser», med tekstene fra den gruppen. Bra for å teste en vinner i et nytt land.</p>`;
+}
+function renderLand() {
+  const el = document.getElementById('land'); if (!LIVE) { el.innerHTML = ''; return; }
+  const land = (n) => /sverige|sweden|_se\b/i.test(n) ? 'Sverige' : /danmark|denmark|_dk\b/i.test(n) ? 'Danmark' : /usa|_us\b/i.test(n) ? 'USA' : 'Norge';
+  const g = {}; for (const c of LIVE.kampanjer) { const l = land(c.navn); const o = g[l] ||= {brukt: 0, kjop: 0, fort: 0}; o.brukt += c.brukt; o.kjop += c.kjop; o.fort += c.fortjeneste || 0; }
+  const rows = Object.entries(g).sort((a, b) => b[1].brukt - a[1].brukt);
+  el.innerHTML = `<h2>Land</h2><p class="hint">Samme periode som over. Landet leses fra kampanjenavnet (f.eks. «_Sverige»).</p>` + rows.map(([l, o]) => `<div class="row"><span class="n">${esc(l)}</span><span class="badge ${o.fort > 0 ? 'good' : 'bad'}">${o.fort > 0 ? 'Tjener' : o.brukt ? 'Taper' : '—'}</span><span class="nums"><span>Brukt <b>${kr(o.brukt)}</b></span><span>Kjøp <b>${nf(o.kjop)}</b></span><span>Fortjeneste <b class="${o.fort >= 0 ? 'good' : 'bad'}">${kr(o.fort)}</b></span></span></div>`).join('') +
+    `<div class="ask">Test et nytt land: velg en gruppe for Sverige eller Danmark under «Lag nye annonser», og trykk «Kopier» på en vinnervideo. Start med 300 kr om dagen, og la autopiloten skru av hvis det ikke selger.</div>`;
+}
+function renderSporing() {
+  const el = document.getElementById('sporing'); if (!SPOR) { el.innerHTML = ''; return; }
+  const d = B.dager || []; const last = d.reduce((a, r) => r.dato > a ? r.dato : a, '');
+  const fra = new Date(Date.parse(last) - 6 * 864e5).toISOString().slice(0, 10);
+  const shop = d.filter((r) => r.dato >= fra).reduce((a, r) => a + (Number(r.salg_tiktok_annonse) || 0), 0);
+  const tt = SPOR.kjop; const forhold = shop ? tt / shop : null;
+  const ok = forhold != null && forhold >= 0.6 && forhold <= 1.8;
+  el.innerHTML = `<h2>Sporing</h2><p class="hint">Sjekker at TikTok ser kjøpene. Siste 7 dager.</p><div class="row"><span class="n">TikTok har registrert ${nf(tt)} kjøp · Shopify har ${nf(shop)} ordre fra TikTok-annonser</span><span class="badge ${ok ? 'good' : 'bad'}">${ok ? 'OK' : 'Sjekk'}</span><span class="why">${ok ? 'Tallene passer omtrent sammen. Sporingen virker.' : forhold == null ? 'Shopify viser ingen TikTok-ordre. Sjekk at lenkene har utm_source=tiktok.' : tt < shop ? 'TikTok ser færre kjøp enn Shopify. TikTok-pikselen kan miste kjøp, så ROAS ser lavere ut enn den er.' : 'TikTok tar æren for flere kjøp enn Shopify viser. Mange er trolig folk som så annonsen og kjøpte senere.'}</span></div>`;
+}
+async function hentEkstra() {
+  if (!TOK) return;
+  const [a, k, l, s, c] = await Promise.allSettled([kall({hva: 'innstillinger'}), kall({hva: 'kreativer', dager: 30}), kall({hva: 'liste'}), kall({hva: 'sporing'}), kall({hva: 'creator_videoer'})]);
+  if (a.status === 'fulfilled') AUTO = a.value; if (k.status === 'fulfilled') KREA = k.value.kreativer; if (l.status === 'fulfilled') LISTE = l.value.liste; if (s.status === 'fulfilled') SPOR = s.value; if (c.status === 'fulfilled') CREATOR = c.value.filer || [];
+  renderAuto(); renderListe(); renderBeste(); renderSporing(); visCreator();
+}
+function visCreator() {
+  const el = document.getElementById('ny-creator'); if (!el) return;
+  el.innerHTML = CREATOR.length ? `<h2 style="margin-top:18px">Videoer fra creators</h2><p class="hint">Videoer creators har lastet opp på creator-siden. Trykk for å lage et utkast i valgt gruppe.</p>` + CREATOR.map((f) => `<div class="row"><span class="n">${esc(f.creator)} · ${new Date(f.laget).toLocaleDateString('nb-NO')}</span><span class="badge">${f.mb} MB</span><span class="acts"><button class="act" data-a="creator" data-p="${esc(f.path)}" data-n="${esc(f.creator)}" type="button">Lag utkast</button></span></div>`).join('') : '';
+}
 async function initNye() {
   NYE = true;
   const el = document.getElementById('nye');
@@ -131,7 +197,7 @@ async function initNye() {
     <div class="fld"><label for="ny-lenke">Lenke</label><input id="ny-lenke" type="url"></div>
     <div class="drop" id="ny-drop">Slipp videoer her, eller trykk for å velge (1–30 stk)<input id="ny-fil" type="file" accept="video/*" multiple hidden></div>
     <ol class="prog" id="ny-prog"></ol>
-    <div id="ny-utkast"></div>`;
+    <div id="ny-utkast"></div><div id="ny-creator"></div>`;
   const gr = document.getElementById('ny-gr');
   try {
     const g = (await kall({hva: 'grupper'})).grupper.sort((a, b) => (b.pa - a.pa) || String(b.laget).localeCompare(String(a.laget)));
@@ -145,7 +211,7 @@ async function initNye() {
   drop.addEventListener('dragleave', () => drop.classList.remove('over'));
   drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); lastOpp([...e.dataTransfer.files]); });
   fil.addEventListener('change', () => lastOpp([...fil.files]));
-  await visUtkast();
+  await visUtkast(); visCreator();
 }
 async function lastOpp(filer) {
   filer = filer.filter((f) => /^video\//.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name)).slice(0, 30);
@@ -183,8 +249,10 @@ async function kall(body) {
   if (!r.ok || j.feil) throw new Error(j.feil || ('Feil ' + r.status));
   return j;
 }
+let EKSTRA = false;
 async function hentLive() {
   if (!TOK) return;
+  if (!EKSTRA) { EKSTRA = true; hentEkstra(); }
   try { const [t, l] = await Promise.all([kall({hva: 'tall', dager: P}), kall({hva: 'logg'})]); LIVE = t; LOGG = l.logg || []; LIVEERR = null; }
   catch (e) { LIVE = null; LIVEERR = /ikke koblet/i.test(e.message) ? 'TikTok er ikke koblet til ennå. Viser tallene fra siste sjekk.' : 'Fikk ikke hentet live fra TikTok: ' + e.message; }
   render();
@@ -194,7 +262,25 @@ document.addEventListener('click', async (ev) => {
   if (!b.classList.contains('sure')) { b.classList.add('sure'); b.dataset.t = b.textContent; b.textContent = 'Trykk igjen for å bekrefte'; setTimeout(() => { if (b.isConnected && b.classList.contains('sure')) { b.classList.remove('sure'); b.textContent = b.dataset.t; } }, 4000); return; }
   b.disabled = true; b.textContent = 'Jobber …';
   try {
-    if (b.dataset.a === 'publiser') {
+    if (b.dataset.a === 'lagre_auto') {
+      const sett = {auto_skaler: document.getElementById('ap-skaler').checked, nodbrems_auto: document.getElementById('ap-brems').checked, maks_dag: Number(document.getElementById('ap-maks').value) || 0, maks_tap: Number(document.getElementById('ap-tap').value) || 0, min_roas: Number(document.getElementById('ap-roas').value) || 0};
+      AUTO = await kall({hva: 'innstillinger', sett}); NOTE = {t: 'Autopiloten er lagret.'}; renderAuto();
+    } else if (b.dataset.a === 'kjor_auto') {
+      const r = await kall({hva: 'autopilot'}); AUTO = await kall({hva: 'innstillinger'}); NOTE = {t: 'Sjekket: ' + ((r.ut && r.ut.length) ? r.ut.join(' · ') : 'ingenting å gjøre.')}; renderAuto();
+    } else if (b.dataset.a === 'nodbrems') {
+      const r = await kall({hva: 'nodbrems'}); AUTO = await kall({hva: 'innstillinger'}); NOTE = {t: `Nødbrems: ${r.antall} kampanje(r) skrudd av.`, bad: true}; renderAuto();
+    } else if (b.dataset.a === 'start_igjen') {
+      const r = await kall({hva: 'start_igjen'}); AUTO = await kall({hva: 'innstillinger'}); NOTE = {t: `Startet igjen: ${r.antall} kampanje(r).`}; renderAuto();
+    } else if (b.dataset.a === 'kopier') {
+      const gid = document.getElementById('ny-gr').value;
+      await kall({hva: 'lag_annonser', adgroup_id: gid, videoer: [{video_id: b.dataset.v, image_id: b.dataset.i || null, navn: 'Kopi av vinner: ' + b.dataset.n}]});
+      NOTE = {t: 'Vinnervideoen er lagt som utkast i valgt gruppe. Publiser den under «Lag nye annonser».'}; await visUtkast();
+    } else if (b.dataset.a === 'creator') {
+      const gid = document.getElementById('ny-gr').value;
+      const v = await kall({hva: 'til_tiktok', bucket: 'creator-files', path: b.dataset.p});
+      await kall({hva: 'lag_annonser', adgroup_id: gid, videoer: [{video_id: v.video_id, image_id: v.image_id, navn: 'Creator: ' + b.dataset.n}]});
+      NOTE = {t: `Creator-video fra ${b.dataset.n} er lagt som utkast. Publiser den under «Lag nye annonser».`}; await visUtkast();
+    } else if (b.dataset.a === 'publiser') {
       await kall({hva: 'publiser', ad_ids: UTKAST.map((u) => u.id)}); NOTE = {t: 'Publisert. Annonsen er nå live hos TikTok (den går gjennom TikToks godkjenning først).'}; await visUtkast();
     } else if (b.dataset.a === 'alle') {
       const K = (LIVE ? LIVE.kampanjer : []).map((c) => ({...c, d: dom(c)})).filter((c) => c.d.ask && c.budsjett);
@@ -239,9 +325,10 @@ function render() {
   const rows = K.filter((c) => c.d.k !== 'Av' || c.brukt > 0).sort((a, b) => (order[a.d.k] - order[b.d.k]) || (b.brukt - a.brukt));
   document.getElementById('kamp').innerHTML = `<h2>Kampanjer</h2>${NOTE ? `<p class="note ${NOTE.bad ? 'bad' : ''}">${esc(NOTE.t)}</p>` : ''}${LIVEERR ? `<p class="note bad">${esc(LIVEERR)}</p>` : ''}<p class="hint">${esc(per)}. ROAS er det TikTok selv måler. Grensen for å tjene penger er ${dec(BE.TikTok)} på TikTok og ${dec(BE.Meta)} på Meta.</p>` +
     (rows.length ? rows.map((c) => `<div class="row"><span class="n"><span class="chip">${esc(c.plattform)}</span>${esc(c.navn)}</span><span class="badge ${c.d.cls}">${esc(c.d.k)}</span>
-      <span class="nums"><span>Brukt <b>${kr(c.brukt)}</b></span><span>Kjøp <b>${nf(c.kjop)}</b></span><span>ROAS <b>${dec(c.roas, 2)}</b></span><span>Per kjøp <b>${c.kjop ? kr(c.brukt / c.kjop) : '—'}</b></span>${c.ctr ? `<span>Klikk <b>${esc(c.ctr)}</b></span>` : ''}${c.budsjett ? `<span>Budsjett <b>${kr(c.budsjett)}/dag</b></span>` : ''}</span>
+      <span class="nums"><span>Brukt <b>${kr(c.brukt)}</b></span><span>Kjøp <b>${nf(c.kjop)}</b></span><span>ROAS <b>${dec(c.roas, 2)}</b></span><span>Per kjøp <b>${c.kjop ? kr(c.brukt / c.kjop) : '—'}</b></span>${c.fortjeneste != null ? `<span>Fortjeneste <b class="${c.fortjeneste >= 0 ? 'good' : 'bad'}">${kr(c.fortjeneste)}</b></span>` : ''}${c.ctr ? `<span>Klikk <b>${esc(c.ctr)}</b></span>` : ''}${c.budsjett ? `<span>Budsjett <b>${kr(c.budsjett)}/dag</b></span>` : ''}</span>
       <span class="why">${esc(c.d.why)}</span>${knapper(c)}</div>`).join('') : '<p class="empty">Ingen kampanjer ennå.</p>');
   if (!NYE) initNye();
+  renderLand(); renderSporing();
   const T = LOGG.map((l) => ({plattform: 'TikTok', navn: (l.detaljer && (l.detaljer.navn || l.detaljer.id)) || '', hva: l.hva, tid: new Date(l.tid).toLocaleString('nb-NO', {dateStyle: 'short', timeStyle: 'short'}), hvorfor: l.detaljer && l.detaljer.fra ? `${kr(l.detaljer.fra)} → ${kr(l.detaljer.til)} per dag` : (l.detaljer && l.detaljer.av) || ''})).concat(B.tiltak || []);
   document.getElementById('logg').innerHTML = `<h2>Logg</h2>` + (T.length ? T.slice(0, 30).map((t) => `<div class="row"><span class="n"><span class="chip">${esc(t.plattform)}</span>${esc(t.navn)}</span><span class="badge bad">${esc(t.hva)}</span><span class="why">${esc(t.tid)} · ${esc(t.hvorfor)}</span></div>`).join('') : `<p class="empty">Ingenting er skrudd av ennå.${av.length ? ' ' + av.length + ' kampanje(r) står på lista og skrus av ved neste sjekk.' : ''}</p>`);
   document.getElementById('regler').innerHTML = `<h2>Reglene</h2><ul class="rules">
