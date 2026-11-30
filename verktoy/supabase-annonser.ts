@@ -544,8 +544,13 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const resten = [...vinnere, ...usikre, ...nyeFaste, ...nyeIdeer.slice(nyeValgt.length)];
       const valgt = [...resten.slice(0, N - nyeValgt.length), ...nyeValgt];
       // 3) Budsjett: vinnere får dobbelt (sterke vinnere tre ganger), resten likt. Gamle vinner-grupper som fortsatt går, trekkes fra.
-      const behold: any[] = []; let beholdKr = 0;
-      for (const c of vinnere) for (const g of (R[c.navn]?.pa || [])) { behold.push({ navn: c.navn, ...g }); beholdKr += g.budsjett; }
+      // Sterke vinnere (ROAS ≥ 1,4 × null-grensen og minst 5 kjøp) flyttes til en egen skaleringskampanje med dobbelt budsjett.
+      // Vanlige vinnere fortsetter i testkampanjen.
+      const behold: any[] = []; const skaler: any[] = []; let beholdKr = 0;
+      for (const c of vinnere) for (const g of (R[c.navn]?.pa || [])) {
+        if (c.sterk) skaler.push({ navn: c.navn, id: g.id, budsjett: g.budsjett, nytt: Math.max(300, Math.round(g.budsjett * 2 / 10) * 10), hvorfor: c.tekst });
+        else { behold.push({ navn: c.navn, ...g }); beholdKr += g.budsjett; }
+      }
       const dagKr = Math.max(Math.round(uke / 7 / 2), Math.round(uke / 7 - beholdKr));
       const vekt = (c: any) => c.status === "vinner" ? (c.sterk ? 3 : 2) : 1;
       const sum = valgt.reduce((a, c) => a + vekt(c), 0) || 1;
@@ -560,7 +565,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const tekster_land: Record<string, string[]> = {}; const lenker: Record<string, string> = {};
       for (const l of landene) { lenker[l] = landLenke(malLenke, l); if (l !== "NO") tekster_land[l] = await tekstTilLand(b.tekster || [], l); }
       const plan = { laget: new Date().toISOString(), tekster_land, lenker, videoer: b.videoer || [], tekst: b.tekst || "", tekster: b.tekster || [], tanker: b.tanker || "", lenke: b.lenke || "", celler, per_dag: celler.reduce((a, c) => a + c.budsjett, 0), uke,
-        tatt_ut: tattUt.map((c) => ({ navn: c.navn, hvorfor: c.tekst })), behold, status: "venter" };
+        tatt_ut: tattUt.map((c) => ({ navn: c.navn, hvorfor: c.tekst })), behold, skaler, status: "venter" };
       await setKv("plan", JSON.stringify(plan));
       return json({ plan });
     }
@@ -598,12 +603,39 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
         const ad = await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: gid, operation_status: "ENABLE", ad_name: `${dato} · ${c.navn}`, creative_list, ad_text_list: (() => { const tl = (plan.tekster_land && plan.tekster_land[c.land]) || plan.tekster; return (tl && tl.length) ? tl.map((t: string) => ({ ad_text: t.slice(0, 100) })) : plan.tekst ? [{ ad_text: plan.tekst.slice(0, 100) }] : ma.ad_text_list; })(), landing_page_url_list: [{ landing_page_url: (plan.lenker && plan.lenker[c.land]) || landLenke(plan.lenke || ma.landing_page_url_list?.[0]?.landing_page_url, c.land) }], ad_configuration: (() => { const cfg: any = { ...(ma.ad_configuration || {}) }; for (const k of Object.keys(cfg)) if (/^(product|catalog|shopping|promo)/.test(k)) delete cfg[k]; return cfg; })() }));
         laget.push({ celle: c.navn, adgroup_id: gid, ad_id: String(ad.smart_plus_ad_id || "") });
       }
+      // Sterke vinnere kopieres til skaleringskampanjen (samme målgruppe, videoer og tekster, dobbelt budsjett).
+      // Originalen i testkampanjen skrus av under, så vi ikke betaler to ganger for samme målgruppe.
+      const skalert: any[] = [];
+      if ((plan.skaler || []).length) {
+        let sid = await getKv("skaler_kampanje");
+        if (sid && !(await spGet("/smart_plus/campaign/get/")).find((c: any) => c.campaign_id === sid)) sid = null;
+        if (!sid) {
+          const r = await tt("/smart_plus/campaign/create/", null, { advertiser_id: ADV, request_id: rid(), objective_type: "WEB_CONVERSIONS", sales_destination: "WEBSITE", campaign_name: "CNB Skalering (autopilot)", budget_optimize_on: false, budget_mode: "BUDGET_MODE_INFINITE", smart_plus_adgroup_mode: "MULTIPLE", operation_status: "ENABLE" });
+          sid = String(r.campaign_id); await setKv("skaler_kampanje", sid);
+        }
+        for (const s of plan.skaler) {
+          try {
+            const og = (await tt("/smart_plus/adgroup/get/", { advertiser_id: ADV, filtering: { adgroup_ids: [String(s.id)] } })).list?.[0];
+            const oa = (await tt("/smart_plus/ad/get/", { advertiser_id: ADV, page_size: 20, filtering: { adgroup_ids: [String(s.id)] } })).list?.[0];
+            if (!og || !oa) continue;
+            const kb: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(og)) if (!skip.has(k) && v !== null && v !== "") kb[k] = v;
+            const ng = await tt("/smart_plus/adgroup/create/", null, rens({ ...kb, advertiser_id: ADV, request_id: rid(), campaign_id: sid, adgroup_name: `${dato} · ${s.navn}`, operation_status: "ENABLE", budget_mode: "BUDGET_MODE_DYNAMIC_DAILY_BUDGET", budget: s.nytt, schedule_type: "SCHEDULE_FROM_NOW", schedule_start_time: new Date(Date.now() + 5 * 60e3).toISOString().slice(0, 19).replace("T", " "), targeting_spec: og.targeting_spec }));
+            const ngid = String(ng.adgroup_id);
+            const cl = (oa.creative_list || []).map((x: any) => ({ creative_info: Object.fromEntries(Object.entries(x.creative_info || {}).filter(([k]) => !/^(ad_material_id|material_id|creative_id)$/.test(k))) }));
+            await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: ngid, operation_status: "ENABLE", ad_name: `${dato} · ${s.navn} (skalering)`, creative_list: cl, ad_text_list: oa.ad_text_list, landing_page_url_list: oa.landing_page_url_list, ad_configuration: oa.ad_configuration }));
+            skalert.push({ navn: s.navn, fra: String(s.id), til: ngid, budsjett: s.nytt });
+          } catch (e) { await logg("Skalering feilet", { navn: s.navn, feil: String((e as Error).message || e).slice(0, 200) }); }
+        }
+        for (const s of plan.skaler) if (!skalert.find((x) => x.fra === String(s.id))) (plan.behold ||= []).push({ navn: s.navn, id: s.id, budsjett: s.budsjett }); // feilet: la originalen gå videre
+        if (skalert.length) await logg("Vinnere flyttet til skalering", { antall: skalert.length, navn: skalert.map((x) => x.navn), av: "ny testplan godkjent" });
+      }
       // Gamle testgrupper som ikke er vinnere, skrus av (nye videoer tar over). Vinnere fortsetter.
       const holdes = new Set((plan.behold || []).map((g: any) => String(g.id)));
       const nye = new Set(laget.map((x) => x.adgroup_id));
       const gamle = (await spGet("/smart_plus/adgroup/get/")).filter((g: any) => g.campaign_id === kid && g.operation_status === "ENABLE" && !nye.has(String(g.adgroup_id)) && !holdes.has(String(g.adgroup_id))).map((g: any) => String(g.adgroup_id));
       if (gamle.length) { await tt("/smart_plus/adgroup/status/update/", null, { advertiser_id: ADV, adgroup_ids: gamle, operation_status: "DISABLE" }); await logg("Gamle testgrupper skrudd av", { antall: gamle.length, av: "ny testplan godkjent" }); }
-      plan.status = "godkjent"; plan.godkjent = new Date().toISOString(); plan.laget_i = laget; plan.kampanje = kid;
+      plan.status = "godkjent"; plan.godkjent = new Date().toISOString(); plan.laget_i = laget; plan.kampanje = kid; plan.skalert = skalert;
       await setKv("plan", JSON.stringify(plan));
       const hist = JSON.parse((await getKv("tester")) || "[]"); hist.unshift({ dato, celler: laget, videoer: plan.videoer.map((v: any) => v.navn) }); await setKv("tester", JSON.stringify(hist.slice(0, 30)));
       await logg("Testplan godkjent", { navn: `${laget.length} tester, ${plan.videoer.length} videoer`, celler: laget.map((x) => x.celle), av: "knapp i appen" });
