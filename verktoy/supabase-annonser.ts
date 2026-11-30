@@ -254,6 +254,19 @@ async function kunnskap() {
   return { fra, til, rader: alle.length, brukt: Math.round(alle.reduce((a, r) => a + r.brukt, 0)), funn: ut.sort((a, b) => a.dim.localeCompare(b.dim) || b.per100 - a.per100) };
 }
 
+async function organiskKunnskap() {
+  const alle: any[] = [];
+  for (let fra = 0; fra < 20000; fra += 1000) { const { data } = await db.from("annonse_organisk").select("data").range(fra, fra + 999); alle.push(...(data || []).map((x: any) => x.data)); if (!data || data.length < 1000) break; }
+  const med = (a: number[]) => { const s = a.filter((x) => !isNaN(x)).sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
+  const grp: Record<string, any> = {};
+  for (const v of alle) for (const [dim, val] of [["Format", v.format], ["Kategori", v.kategori], ["Lengde", v.lengde_gruppe], ["Språk", v.sprak], ["Teksttype", v.teksttype], ["Ukedag", v.ukedag], ["Klokkeslett", v.klokke ? String(v.klokke).slice(0, 2) + ":00" : null], ["Start (2 sek)", v.hold_2s == null ? null : v.hold_2s >= 60 ? "60 %+ ser etter 2 sek" : v.hold_2s >= 50 ? "50–59 %" : "under 50 %"]]) {
+    if (!val) continue; const o = grp[dim + "|" + val] ||= { dim, verdi: val, n: 0, views: [], ganger: [], hold: [] };
+    o.n++; o.views.push(Number(v.views)); o.ganger.push(Number(v.ganger_vanlig)); if (v.hold_2s != null) o.hold.push(Number(v.hold_2s));
+  }
+  const funn = Object.values(grp).filter((o: any) => o.n >= 5).map((o: any) => ({ dim: o.dim, verdi: o.verdi, videoer: o.n, median_views: med(o.views), ganger_vanlig: med(o.ganger), hold_2s: med(o.hold) })).sort((a: any, b: any) => a.dim.localeCompare(b.dim) || (b.ganger_vanlig || 0) - (a.ganger_vanlig || 0));
+  return { videoer: alle.length, funn, publikum: JSON.parse((await getKv("publikum")) || "null") };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   const url = new URL(req.url);
@@ -344,6 +357,8 @@ Tankene til eieren om disse videoene:
 Videoene (navn/merker): ${JSON.stringify((b.videoer || []).map((v: any) => v.navn)).slice(0, 800)}
 Tekster som allerede kjører: ${JSON.stringify(tidligere).slice(0, 600)}
 Det vi har lært: ${JSON.stringify((liste?.laerdom || []).slice(0, 8).map((l: any) => l.tekst)).slice(0, 1500)}
+Organisk TikTok (hva som gir views, ganger vanlig): ${JSON.stringify(((await organiskKunnskap().catch(() => null))?.funn || []).filter((f: any) => f.videoer >= 10).slice(0, 30).map((f: any) => `${f.dim} ${f.verdi}: ${f.ganger_vanlig}x, ${f.hold_2s}% etter 2s`)).slice(0, 1500)}
+Publikum: ${JSON.stringify((await getKv("publikum")) || "").slice(0, 600)}
 Bevist med tall (fortjeneste per 100 kr brukt): ${JSON.stringify((kn?.funn || []).filter((f: any) => f.sikkerhet !== "lite data").map((f: any) => `${f.dim} ${f.verdi}: ${f.per100} kr`)).slice(0, 1200)}
 
 Skriv 5 ulike annonsetekster på norsk. Regler: maks 90 tegn hver, ingen emojis, ingen hashtags, ingen falske påstander (ikke «siste sjanse» eller «utsolgt» hvis det ikke står i tankene), naturlig muntlig tone som en ung nordmann, gjerne en konkret detalj (stoff, passform, pris). Lag variasjon: én med spørsmål, én med kvalitet, én med passform/stil, én med sosialt bevis, én fri.
@@ -374,6 +389,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
         { navn: "Norge · menn 18–24", land: "NO", alder: ["AGE_18_24"], modus: "MANUAL", hvorfor: "Hovedmålgruppen. Viser om videoen treffer de yngste kjøperne." },
         { navn: "Norge · menn 25–34", land: "NO", alder: ["AGE_25_34"], modus: "MANUAL", hvorfor: "Eldre kjøpere har ofte mer penger. Vi vet ennå ikke om de kjøper." },
         { navn: "Norge · TikTok velger", land: "NO", alder: null, modus: "AUTOMATIC", hvorfor: "TikTok finner selv folk som kjøper. Sammenlignes med de to over." },
+        { navn: "Norge · kvinner 18–34 (gave)", land: "NO", alder: ["AGE_18_24", "AGE_25_34"], kjonn: "GENDER_FEMALE", modus: "MANUAL", hvorfor: "52 % av følgerne er kvinner. Tester om de kjøper til kjæresten eller seg selv." },
       ];
       for (const l of ["SE", "DK"]) {
         const r = landRes[l];
@@ -410,7 +426,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const dato = new Date().toISOString().slice(0, 10);
       const laget: any[] = [];
       for (const c of plan.celler) {
-        const ts: any = { ...(mg.targeting_spec || {}), location_ids: [c.lokasjon], gender: "GENDER_MALE" };
+        const ts: any = { ...(mg.targeting_spec || {}), location_ids: [c.lokasjon], gender: c.kjonn || "GENDER_MALE" };
         if (c.modus === "MANUAL") ts.age_groups = c.alder; else delete ts.age_groups;
         const g = await tt("/smart_plus/adgroup/create/", null, rens({ ...base, advertiser_id: ADV, request_id: rid(), campaign_id: kid, adgroup_name: `${dato} · ${c.navn}`, operation_status: "ENABLE", budget_mode: "BUDGET_MODE_DYNAMIC_DAILY_BUDGET", budget: c.budsjett, schedule_type: "SCHEDULE_FROM_NOW", schedule_start_time: new Date(Date.now() + 5 * 60e3).toISOString().slice(0, 19).replace("T", " "), targeting_optimization_mode: c.modus, suggestion_audience_enabled: c.modus === "AUTOMATIC" ? false : undefined, targeting_spec: ts }));
         const gid = String(g.adgroup_id);
@@ -436,7 +452,20 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const st: Record<string, string> = {}; for (const g of grp) if (g.campaign_id === kid) st[g.adgroup_id] = g.operation_status;
       return json({ celler: (rep.list || []).map((x: any) => ({ id: x.dimensions.adgroup_id, navn: x.metrics.adgroup_name, pa: st[x.dimensions.adgroup_id] === "ENABLE", brukt: Number(x.metrics.spend), kjop: Number(x.metrics.complete_payment), roas: Number(x.metrics.complete_payment_roas), fortjeneste: Math.round(Number(x.metrics.spend) * Number(x.metrics.complete_payment_roas) * MARGIN.blandet - Number(x.metrics.spend)) })) });
     }
-    if (hva === "kunnskap") return json(await kunnskap());
+    if (hva === "lagre_organisk") {
+      const rader = (b.rader || []).filter((r: any) => r && r.id).map((r: any) => ({ id: String(r.id), dato: r.dato || null, views: Number(r.views) || 0, hold_2s: r.hold_2s == null ? null : Number(r.hold_2s), data: r, oppdatert: new Date().toISOString() }));
+      for (let i = 0; i < rader.length; i += 200) await db.from("annonse_organisk").upsert(rader.slice(i, i + 200), { onConflict: "id" });
+      if (b.laget) await setKv("organisk_sist", String(b.laget));
+      return json({ ok: true, rader: rader.length });
+    }
+    if (hva === "organisk_sist") return json({ laget: await getKv("organisk_sist") });
+    if (hva === "lagre_publikum") {
+      const p = { dato: dag(0), ...b.publikum };
+      await setKv("publikum", JSON.stringify(p));
+      const h = JSON.parse((await getKv("publikum_historikk")) || "[]"); if (!h.length || h[0].dato !== p.dato) h.unshift(p); else h[0] = p; await setKv("publikum_historikk", JSON.stringify(h.slice(0, 104)));
+      return json({ ok: true });
+    }
+    if (hva === "kunnskap") return json({ ...(await kunnskap()), organisk: await organiskKunnskap().catch(() => null) });
     if (hva === "hent_historikk") {
       // Fyll databasen bakover, 30 dager per kall.
       const slutt = Number(b.fra_dager || 30), start = Math.max(slutt - 29, 1);

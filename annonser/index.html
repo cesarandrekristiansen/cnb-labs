@@ -192,7 +192,8 @@ function renderSporing() {
 async function hentEkstra() {
   if (!TOK) return;
   const [a, k, l, s, c, tg] = await Promise.allSettled([kall({hva: 'innstillinger'}), kall({hva: 'kreativer', dager: 30}), kall({hva: 'liste'}), kall({hva: 'sporing'}), kall({hva: 'creator_videoer'}), kall({hva: 'tagger'})]);
-  kall({hva: 'kunnskap'}).then((v) => { VET = v; renderVet(); }).catch(() => {});
+  (async () => { try { const sist = (await kall({hva: 'organisk_sist'})).laget; if (B.videoer && B.videoer.length && sist !== B.laget) { const rader = B.videoer.map((v) => { const o = {...v}; delete o.kurve_sek; return o; }); for (let i = 0; i < rader.length; i += 100) await kall({hva: 'lagre_organisk', rader: rader.slice(i, i + 100), laget: i + 100 >= rader.length ? B.laget : undefined}); } } catch (e) {}
+    kall({hva: 'kunnskap'}).then((v) => { VET = v; renderVet(); }).catch(() => {}); })();
   if (tg.status === 'fulfilled') TAGG = tg.value.tagger || {};
   if (a.status === 'fulfilled') AUTO = a.value; if (k.status === 'fulfilled') KREA = k.value.kreativer; if (l.status === 'fulfilled') LISTE = l.value.liste; if (s.status === 'fulfilled') SPOR = s.value; if (c.status === 'fulfilled') CREATOR = c.value.filer || [];
   renderAuto(); renderListe(); renderBeste(); renderSporing(); visCreator();
@@ -207,7 +208,22 @@ function renderVet() {
   const ikon = {sikker: 'Sikker', middels: 'Middels', 'lite data': 'Lite data'};
   const dims = [...new Set(VET.funn.map((f) => f.dim))];
   el.innerHTML = `<h2>Hva jeg vet (bevist med tall)</h2><p class="hint">Alt TikTok-resultat per annonse og dag lagres i databasen hver natt, så ingenting glemmes. Nå: ${nf(VET.rader)} rader, ${kr(VET.brukt)} brukt, ${esc(VET.fra)} – ${esc(VET.til)}. Tallet er fortjeneste per 100 kr brukt, etter varer, frakt, mva og returer. Testplanen og tekstene bruker dette.</p>` +
-    dims.map((d) => `<p class="k-l" style="margin-top:14px">${esc(d)}</p>` + VET.funn.filter((f) => f.dim === d).map((f) => `<div class="row"><span class="n">${esc(f.verdi)}</span><span class="badge ${f.sikkerhet === 'lite data' ? '' : f.per100 >= 0 ? 'good' : 'bad'}">${f.per100 > 0 ? '+' : ''}${f.per100} kr</span><span class="nums"><span>Brukt <b>${kr(f.brukt)}</b></span><span>Kjøp <b>${nf(f.kjop)}</b></span><span>${f.videoer} video(er)</span><span>${ikon[f.sikkerhet]}</span></span></div>`).join('')).join('');
+    dims.map((d) => `<p class="k-l" style="margin-top:14px">${esc(d)}</p>` + VET.funn.filter((f) => f.dim === d).map((f) => `<div class="row"><span class="n">${esc(f.verdi)}</span><span class="badge ${f.sikkerhet === 'lite data' ? '' : f.per100 >= 0 ? 'good' : 'bad'}">${f.per100 > 0 ? '+' : ''}${f.per100} kr</span><span class="nums"><span>Brukt <b>${kr(f.brukt)}</b></span><span>Kjøp <b>${nf(f.kjop)}</b></span><span>${f.videoer} video(er)</span><span>${ikon[f.sikkerhet]}</span></span></div>`).join('')).join('') + orgHtml(VET.organisk);
+}
+function orgHtml(o) {
+  if (!o) return '';
+  const p = o.publikum; const pc = (l) => (l || []).map((x) => `${esc(x.k === 'Male' ? 'Menn' : x.k === 'Female' ? 'Kvinner' : x.k)} ${String(x.p).replace('.', ',')} %`).join(' · ');
+  const land = (l) => (l || []).slice(0, 5).map((x) => `${esc({NO: 'Norge', SE: 'Sverige', DK: 'Danmark', DE: 'Tyskland', FI: 'Finland', PL: 'Polen', GB: 'Storbritannia', US: 'USA'}[x.land] || x.land)} ${String(x.p).replace('.', ',')} %${x.byer && x.byer[0] ? ' (' + esc(x.byer.slice(0, 2).map((b) => b.k).join(', ')) + ')' : ''}`).join(' · ');
+  let h = `<h2 style="margin-top:24px">Organisk TikTok</h2><p class="hint">${nf(o.videoer)} videoer lagret. «× vanlig» er views sammenlignet med det som er vanlig for kontoen i samme periode.</p>`;
+  const dims = [...new Set(o.funn.map((f) => f.dim))];
+  h += dims.map((d) => `<p class="k-l" style="margin-top:14px">${esc(d)}</p>` + o.funn.filter((f) => f.dim === d).map((f) => `<div class="row"><span class="n">${esc(f.verdi)}</span><span class="badge ${f.ganger_vanlig >= 1.2 ? 'good' : f.ganger_vanlig < 0.85 ? 'bad' : ''}">${String(f.ganger_vanlig).replace('.', ',')} × vanlig</span><span class="nums"><span>${f.videoer} videoer</span><span>Median <b>${nf(f.median_views)}</b> views</span><span>${f.hold_2s ?? '—'} % etter 2 sek</span></span></div>`).join('')).join('');
+  if (p) {
+    const t = p.folgere && p.folgere.aktive_timer || []; const maks = Math.max(...t, 1); const topp = t.map((v, i) => [i, v]).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([i]) => String(i).padStart(2, '0') + ':00').sort().join(', ');
+    h += `<h2 style="margin-top:24px">Hvem ser på og følger</h2><p class="hint">Fra TikTok Studio, ${esc(p.periode || '')}, hentet ${esc(p.dato || '')}.</p>
+      <div class="row"><span class="n">Seere: ${nf(p.seere && p.seere.antall)} (${nf(p.seere && p.seere.nye)} nye)</span><span class="why">${pc(p.seere && p.seere.kjonn)}<br>Alder: ${pc(p.seere && p.seere.alder)}<br>Land: ${land(p.seere && p.seere.land)}</span></div>
+      <div class="row"><span class="n">Følgere: ${nf(p.folgere && p.folgere.antall)}</span><span class="why">${pc(p.folgere && p.folgere.kjonn)}<br>Alder: ${pc(p.folgere && p.folgere.alder)}<br>Land: ${land(p.folgere && p.folgere.land)}<br>Mest aktive: rundt ${topp}</span></div>`;
+  }
+  return h;
 }
 function visPlan() {
   const el = document.getElementById('ny-plan'); if (!el) return;
