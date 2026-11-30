@@ -113,6 +113,86 @@ Deno.serve(async (req) => {
       await logg("Budsjett +20 %", { id, navn: k.campaign_name, fra: Number(k.budget), til: nytt, av: "knapp i appen" });
       return json({ ok: true, fra: Number(k.budget), til: nytt });
     }
+
+    if (hva === "grupper") {
+      const d = await tt("/adgroup/get/", { advertiser_id: ADV, page_size: 200, filtering: { primary_status: "STATUS_ALL" } });
+      const camp = await tt("/campaign/get/", { advertiser_id: ADV, page_size: 200 });
+      const cn: Record<string, string> = {};
+      for (const c of camp.list || []) cn[c.campaign_id] = c.campaign_name;
+      const g = (d.list || []).filter((x: any) => x.operation_status !== "DELETE").map((x: any) => ({
+        id: x.adgroup_id, navn: x.adgroup_name, kampanje: cn[x.campaign_id] || "", pa: x.operation_status === "ENABLE",
+        budsjett: Number(x.budget) || null, laget: x.create_time,
+      }));
+      return json({ grupper: g });
+    }
+    if (hva === "mal") {
+      const d = await tt("/ad/get/", { advertiser_id: ADV, page_size: 20, filtering: { adgroup_ids: [String(b.adgroup_id)] } });
+      const a = (d.list || []).find((x: any) => x.landing_page_url) || (d.list || [])[0];
+      if (!a) return json({ feil: "Fant ingen annonse i den gruppen å kopiere oppsettet fra." }, 400);
+      return json({ tekst: a.ad_text, lenke: a.landing_page_url, cta: a.call_to_action });
+    }
+    if (hva === "opplasting") {
+      const path = `${Date.now()}-${String(b.navn || "video.mp4").replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+      const { data, error } = await db.storage.from("annonse-videoer").createSignedUploadUrl(path);
+      if (error) throw error;
+      return json({ path, url: data.signedUrl });
+    }
+    if (hva === "til_tiktok") {
+      const { data: s, error } = await db.storage.from("annonse-videoer").createSignedUrl(String(b.path), 3600);
+      if (error) throw error;
+      const v = await tt("/file/video/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", video_url: s.signedUrl, file_name: String(b.path).slice(0, 90), auto_bind_enabled: true });
+      const vid = (Array.isArray(v) ? v[0] : v).video_id;
+      let cover = null;
+      for (let i = 0; i < 10 && !cover; i++) {
+        const inf = await tt("/file/video/ad/info/", { advertiser_id: ADV, video_ids: [vid] });
+        cover = inf.list?.[0]?.video_cover_url || null;
+        if (!cover) await new Promise((r) => setTimeout(r, 2000));
+      }
+      let image_id = null;
+      if (cover) {
+        const im = await tt("/file/image/ad/upload/", null, { advertiser_id: ADV, upload_type: "UPLOAD_BY_URL", image_url: cover, file_name: "cover-" + vid });
+        image_id = im.image_id;
+      }
+      await db.storage.from("annonse-videoer").remove([String(b.path)]);
+      return json({ video_id: vid, image_id });
+    }
+    if (hva === "lag_annonser") {
+      const gid = String(b.adgroup_id);
+      const d = await tt("/ad/get/", { advertiser_id: ADV, page_size: 20, filtering: { adgroup_ids: [gid] } });
+      const a = (d.list || []).find((x: any) => x.landing_page_url) || (d.list || [])[0];
+      if (!a) return json({ feil: "Fant ingen annonse i gruppen å kopiere oppsettet fra." }, 400);
+      const laget: string[] = [];
+      for (const v of b.videoer || []) {
+        const cr: Record<string, unknown> = {
+          ad_name: String(v.navn || "CNB video").slice(0, 100), ad_format: "SINGLE_VIDEO",
+          video_id: v.video_id, image_ids: v.image_id ? [v.image_id] : undefined,
+          ad_text: b.tekst || a.ad_text, call_to_action: a.call_to_action || "SHOP_NOW",
+          landing_page_url: b.lenke || a.landing_page_url, identity_id: a.identity_id, identity_type: a.identity_type,
+        };
+        if (a.identity_authorized_bc_id) cr.identity_authorized_bc_id = a.identity_authorized_bc_id;
+        const r = await tt("/ad/create/", null, { advertiser_id: ADV, adgroup_id: gid, operation_status: "DISABLE", creatives: [cr] });
+        laget.push(...(r.ad_ids || []));
+      }
+      const gamle = JSON.parse((await getKv("utkast")) || "[]");
+      await setKv("utkast", JSON.stringify(gamle.concat(laget.map((id) => ({ id, gruppe: gid, laget: new Date().toISOString() })))));
+      await logg("Utkast laget", { antall: laget.length, gruppe: gid, av: "knapp i appen" });
+      return json({ ok: true, ad_ids: laget });
+    }
+    if (hva === "utkast") {
+      const u = JSON.parse((await getKv("utkast")) || "[]");
+      if (!u.length) return json({ utkast: [] });
+      const d = await tt("/ad/get/", { advertiser_id: ADV, page_size: 100, filtering: { ad_ids: u.map((x: any) => x.id) } });
+      const liste = (d.list || []).filter((x: any) => x.operation_status === "DISABLE").map((x: any) => ({ id: x.ad_id, navn: x.ad_name, gruppe: x.adgroup_name, status: x.secondary_status }));
+      await setKv("utkast", JSON.stringify(u.filter((x: any) => liste.some((l: any) => l.id === x.id))));
+      return json({ utkast: liste });
+    }
+    if (hva === "publiser") {
+      const ids = (b.ad_ids || []).map(String);
+      if (!ids.length) return json({ feil: "Ingen annonser valgt" }, 400);
+      await tt("/ad/status/update/", null, { advertiser_id: ADV, ad_ids: ids, operation_status: "ENABLE" });
+      await logg("Publisert", { antall: ids.length, av: "knapp i appen" });
+      return json({ ok: true });
+    }
     if (hva === "logg") {
       const { data } = await db.from("annonse_logg").select("tid,hva,detaljer").order("tid", { ascending: false }).limit(50);
       return json({ logg: data || [] });

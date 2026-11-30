@@ -50,6 +50,11 @@ h2{font-size:19px;font-weight:800;margin:0 0 6px}.hint{font-size:14px;color:var(
 .act{font:inherit;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;padding:9px 12px;border:1px solid var(--ink);background:#fff;color:var(--ink);cursor:pointer}
 .act.sure{background:var(--ink);color:#fff}.act.red{border-color:var(--bad);color:var(--bad)}.act.red.sure{background:var(--bad);color:#fff}.act:disabled{opacity:.45;cursor:default}
 .live{font-size:12px;color:var(--mute)}.live b{color:var(--ok)}
+.fld{display:flex;flex-direction:column;gap:6px;margin:0 0 14px}.fld label{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.fld select,.fld textarea,.fld input{font:inherit;font-size:15px;padding:12px;border:1px solid #ccc;border-radius:0;background:#fff;width:100%}
+.fld textarea{min-height:80px;resize:vertical}
+.drop{border:2px dashed #bbb;padding:26px 16px;text-align:center;font-size:15px;color:var(--mute);cursor:pointer}.drop.over{border-color:var(--ink);color:var(--ink)}
+.prog{font-size:13px;line-height:1.7;margin:10px 0 0;padding-left:18px}
 .note{border-left:3px solid var(--ok);padding:10px 12px;font-size:14px;background:var(--soft)}.note.bad{border-color:var(--bad)}
 .gate{max-width:400px;margin:12vh auto 0;display:flex;flex-direction:column;gap:14px}
 .gate h1{font-size:30px;font-weight:800;margin:0}.gate p{margin:0;color:var(--mute);font-size:15px;line-height:1.5}
@@ -88,7 +93,7 @@ const kr = (v) => v == null || isNaN(v) ? '—' : nf(Math.round(v)) + ' kr';
 const dec = (v, d = 1) => v == null || isNaN(v) ? '—' : String(Math.round(v * 10 ** d) / 10 ** d).replace('.', ',');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const FN = 'https://tinrwyhbnfgcckfbmkrl.supabase.co/functions/v1/annonser';
-let B = null; let P = 7; let TOK = null; let LIVE = null; let LIVEERR = null; let LOGG = []; let NOTE = null; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
+let B = null; let P = 7; let TOK = null; let LIVE = null; let LIVEERR = null; let LOGG = []; let NOTE = null; let NYE = false; let UTKAST = []; try { P = Number(localStorage.getItem('cnbads_p')) || 7; } catch (e) {}
 
 function dom(c) {
   const bud = c.budsjett ? kr(c.budsjett) + '/dag' : null;
@@ -116,6 +121,62 @@ function knapper(c) {
   if (on && c.budsjett) h += `<button class="act" data-a="budsjett" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">+20 % budsjett (${kr(c.budsjett)} → ${kr(Math.round(c.budsjett * 1.2))})</button>`;
   return h + `</span>`;
 }
+async function initNye() {
+  NYE = true;
+  const el = document.getElementById('nye');
+  if (!TOK) { el.innerHTML = '<h2>Lag nye annonser</h2><p class="empty">Åpne appen med koden først.</p>'; return; }
+  el.innerHTML = `<h2>Lag nye annonser (TikTok)</h2><p class="hint">Velg videoene. Jeg laster dem opp og lager annonsene som <b>utkast</b>. Ingenting går live før du trykker «Publiser».</p>
+    <div class="fld"><label for="ny-gr">Annonsegruppe</label><select id="ny-gr"><option>Henter grupper …</option></select></div>
+    <div class="fld"><label for="ny-tekst">Annonsetekst</label><textarea id="ny-tekst" maxlength="100"></textarea></div>
+    <div class="fld"><label for="ny-lenke">Lenke</label><input id="ny-lenke" type="url"></div>
+    <div class="drop" id="ny-drop">Slipp videoer her, eller trykk for å velge (1–30 stk)<input id="ny-fil" type="file" accept="video/*" multiple hidden></div>
+    <ol class="prog" id="ny-prog"></ol>
+    <div id="ny-utkast"></div>`;
+  const gr = document.getElementById('ny-gr');
+  try {
+    const g = (await kall({hva: 'grupper'})).grupper.sort((a, b) => (b.pa - a.pa) || String(b.laget).localeCompare(String(a.laget)));
+    gr.innerHTML = g.map((x) => `<option value="${esc(x.id)}">${x.pa ? '● ' : '○ '}${esc(x.kampanje)} / ${esc(x.navn)}</option>`).join('');
+    const mal = async () => { try { const m = await kall({hva: 'mal', adgroup_id: gr.value}); document.getElementById('ny-tekst').value = m.tekst || ''; document.getElementById('ny-lenke').value = m.lenke || ''; } catch (e) { document.getElementById('ny-tekst').value = ''; } };
+    gr.addEventListener('change', mal); await mal();
+  } catch (e) { gr.innerHTML = '<option>Fikk ikke hentet grupper</option>'; }
+  const drop = document.getElementById('ny-drop'), fil = document.getElementById('ny-fil');
+  drop.addEventListener('click', () => fil.click());
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); lastOpp([...e.dataTransfer.files]); });
+  fil.addEventListener('change', () => lastOpp([...fil.files]));
+  await visUtkast();
+}
+async function lastOpp(filer) {
+  filer = filer.filter((f) => /^video\//.test(f.type) || /\.(mp4|mov|webm)$/i.test(f.name)).slice(0, 30);
+  if (!filer.length) return;
+  const gid = document.getElementById('ny-gr').value, tekst = document.getElementById('ny-tekst').value.trim(), lenke = document.getElementById('ny-lenke').value.trim();
+  const prog = document.getElementById('ny-prog'); prog.innerHTML = filer.map((f, i) => `<li id="pg${i}">${esc(f.name)}: venter</li>`).join('');
+  const set = (i, t) => { const li = document.getElementById('pg' + i); if (li) li.textContent = `${filer[i].name}: ${t}`; };
+  const videoer = [];
+  for (let i = 0; i < filer.length; i++) {
+    const f = filer[i];
+    try {
+      set(i, 'laster opp …');
+      const u = await kall({hva: 'opplasting', navn: f.name});
+      const put = await fetch(u.url, {method: 'PUT', headers: {'content-type': f.type || 'video/mp4', 'x-upsert': 'true'}, body: f});
+      if (!put.ok) throw new Error('opplasting feilet (' + put.status + ')');
+      set(i, 'sender til TikTok …');
+      const v = await kall({hva: 'til_tiktok', path: u.path});
+      videoer.push({video_id: v.video_id, image_id: v.image_id, navn: f.name.replace(/\.[^.]+$/, '')});
+      set(i, 'klar ✓');
+    } catch (e) { set(i, 'feil: ' + e.message); }
+  }
+  if (!videoer.length) return;
+  try { const r = await kall({hva: 'lag_annonser', adgroup_id: gid, tekst, lenke, videoer}); NOTE = {t: `${r.ad_ids.length} annonse(r) laget som utkast. Sjekk lista under, og trykk «Publiser» når du er klar.`}; }
+  catch (e) { NOTE = {t: 'Fikk ikke laget annonsene: ' + e.message, bad: true}; }
+  render(); await visUtkast();
+}
+async function visUtkast() {
+  const el = document.getElementById('ny-utkast'); if (!el) return;
+  try { UTKAST = (await kall({hva: 'utkast'})).utkast; } catch (e) { UTKAST = []; }
+  el.innerHTML = UTKAST.length ? `<h2 style="margin-top:18px">Utkast som venter (${UTKAST.length})</h2>` + UTKAST.map((u) => `<div class="row"><span class="n">${esc(u.navn)}</span><span class="badge wait">Utkast</span><span class="why">${esc(u.gruppe)}</span></div>`).join('') + `<div class="acts"><button class="act" data-a="publiser" type="button">Publiser alle ${UTKAST.length}</button></div>` : '';
+}
 async function kall(body) {
   const r = await fetch(FN, {method: 'POST', headers: {'content-type': 'application/json', 'x-cnb': TOK}, body: JSON.stringify(body)});
   const j = await r.json().catch(() => ({feil: 'Svar uten innhold (' + r.status + ')'}));
@@ -133,7 +194,9 @@ document.addEventListener('click', async (ev) => {
   if (!b.classList.contains('sure')) { b.classList.add('sure'); b.dataset.t = b.textContent; b.textContent = 'Trykk igjen for å bekrefte'; setTimeout(() => { if (b.isConnected && b.classList.contains('sure')) { b.classList.remove('sure'); b.textContent = b.dataset.t; } }, 4000); return; }
   b.disabled = true; b.textContent = 'Jobber …';
   try {
-    if (b.dataset.a === 'alle') {
+    if (b.dataset.a === 'publiser') {
+      await kall({hva: 'publiser', ad_ids: UTKAST.map((u) => u.id)}); NOTE = {t: `Publisert: ${UTKAST.length} annonse(r) er nå live.`}; await visUtkast();
+    } else if (b.dataset.a === 'alle') {
       const K = (LIVE ? LIVE.kampanjer : []).map((c) => ({...c, d: dom(c)})).filter((c) => c.d.ask && c.budsjett);
       for (const c of K) await kall({hva: 'budsjett', id: c.id});
       NOTE = {t: `Ferdig: +20 % budsjett på ${K.length} kampanje(r).`};
@@ -178,9 +241,7 @@ function render() {
     (rows.length ? rows.map((c) => `<div class="row"><span class="n"><span class="chip">${esc(c.plattform)}</span>${esc(c.navn)}</span><span class="badge ${c.d.cls}">${esc(c.d.k)}</span>
       <span class="nums"><span>Brukt <b>${kr(c.brukt)}</b></span><span>Kjøp <b>${nf(c.kjop)}</b></span><span>ROAS <b>${dec(c.roas, 2)}</b></span><span>Per kjøp <b>${c.kjop ? kr(c.brukt / c.kjop) : '—'}</b></span>${c.ctr ? `<span>Klikk <b>${esc(c.ctr)}</b></span>` : ''}${c.budsjett ? `<span>Budsjett <b>${kr(c.budsjett)}/dag</b></span>` : ''}</span>
       <span class="why">${esc(c.d.why)}</span>${knapper(c)}</div>`).join('') : '<p class="empty">Ingen kampanjer ennå.</p>');
-  document.getElementById('nye').innerHTML = `<h2>Lag nye annonser</h2><p class="hint">Du lager videoene. Jeg lager annonsene.</p>
-    <ol class="steps"><li>Legg videoene i mappen <b>CNB Annonser</b> på PC-en (i Dokumenter). Gjerne 5–30 stykker.</li><li>Skriv til Claude: <b>«lag annonser»</b>.</li><li>Jeg lager én test per video på TikTok og Meta, med ${kr(150)} om dagen hver, og viser deg lista.</li><li>Du svarer <b>«publiser»</b>. Ingenting går live før det.</li></ol>
-    <div class="ask">Etter 3–4 dager skrur jeg av de som ikke selger, og foreslår å flytte pengene til vinnerne.</div>`;
+  if (!NYE) initNye();
   const T = LOGG.map((l) => ({plattform: 'TikTok', navn: (l.detaljer && (l.detaljer.navn || l.detaljer.id)) || '', hva: l.hva, tid: new Date(l.tid).toLocaleString('nb-NO', {dateStyle: 'short', timeStyle: 'short'}), hvorfor: l.detaljer && l.detaljer.fra ? `${kr(l.detaljer.fra)} → ${kr(l.detaljer.til)} per dag` : (l.detaljer && l.detaljer.av) || ''})).concat(B.tiltak || []);
   document.getElementById('logg').innerHTML = `<h2>Logg</h2>` + (T.length ? T.slice(0, 30).map((t) => `<div class="row"><span class="n"><span class="chip">${esc(t.plattform)}</span>${esc(t.navn)}</span><span class="badge bad">${esc(t.hva)}</span><span class="why">${esc(t.tid)} · ${esc(t.hvorfor)}</span></div>`).join('') : `<p class="empty">Ingenting er skrudd av ennå.${av.length ? ' ' + av.length + ' kampanje(r) står på lista og skrus av ved neste sjekk.' : ''}</p>`);
   document.getElementById('regler').innerHTML = `<h2>Reglene</h2><ul class="rules">
