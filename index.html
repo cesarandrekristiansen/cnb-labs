@@ -1159,7 +1159,7 @@ dash.draw('lag-telling', (el) => {
   const q = dash.data('lager');
   if (q.status !== 'ok') return labFail(el, q);
   if (!q.data.length) { el.replaceChildren(labEl('p', 'lab-hint', 'Ingen tall ennå.')); return; }
-  const grupper = {}; q.data.forEach((v) => { const [p, ...s] = String(v.key).split(' '); (grupper[p] = grupper[p] || []).push({str: s.join(' '), n: Number(v.i_shopify)}); });
+  const grupper = {}; q.data.forEach((v) => { const [p0, ...s] = String(v.key).split(' '); const p = v.gruppe || p0; (grupper[p] = grupper[p] || []).push({str: v.str || s.join(' '), n: Number(v.i_shopify)}); });
   el.replaceChildren(...Object.keys(grupper).map((p) => {
     const g = labEl('div', 'lag-g'); g.append(labEl('h3', null, p));
     grupper[p].forEach((r) => { const row = labEl('div', 'lag-r'); row.append(labEl('span', null, r.str), labEl('b', r.n < 0 ? 'lab-bad' : 'lab-good', labN(r.n))); g.append(row); });
@@ -1173,8 +1173,8 @@ dash.draw('lag-inn', (el) => {
   if (!L.length) { el.replaceChildren(labEl('p', 'lab-hint', 'Ingenting på vei.')); return; }
   el.replaceChildren(...L.map((f) => {
     const rader = f.rader || []; const g = labEl('div', 'lag-g');
-    const top = labEl('div', 'lag-r'); top.append(labEl('h3', null, f.dato ? labDag(String(f.dato)) : 'Uten dato'), labEl('span', 'lab-chip', labN(rader.reduce((a, r) => a + (Number(r.antall) || 0), 0)) + ' stk'));
-    g.append(top);
+    const top = labEl('div', 'lag-r'); top.append(labEl('h3', null, f.nar || (f.dato ? labDag(String(f.dato)) : 'Uten dato')), labEl('span', 'lab-chip', labN(rader.reduce((a, r) => a + (Number(r.antall) || 0), 0)) + ' stk'));
+    g.append(top); if (f.notat) g.append(labEl('p', 'lab-hint', f.notat));
     rader.forEach((r) => { const row = labEl('div', 'lag-r'); row.append(labEl('span', null, r.key), labEl('b', null, '+' + labN(Number(r.antall)))); g.append(row); });
     return g;
   }));

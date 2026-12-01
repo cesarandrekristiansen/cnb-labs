@@ -1,51 +1,110 @@
 {
- "oppdatert": "1. des kl. 21:05",
+ "oppdatert": "1. des kl. 21:40",
  "varer": [
   {
    "key": "Jeans 28x30",
-   "i_shopify": -41,
-   "leveringstid": "1–2 uker"
+   "gruppe": "Jeans",
+   "str": "28x30",
+   "i_shopify": 67
   },
   {
    "key": "Jeans 30x32",
-   "i_shopify": -92,
-   "leveringstid": "1–2 uker"
+   "gruppe": "Jeans",
+   "str": "30x32",
+   "i_shopify": 112
   },
   {
    "key": "Jeans 31x32",
-   "i_shopify": -16,
-   "leveringstid": "4–6 uker"
+   "gruppe": "Jeans",
+   "str": "31x32",
+   "i_shopify": 65
   },
   {
    "key": "Jeans 32x32",
-   "i_shopify": -15,
-   "leveringstid": "4–6 uker"
+   "gruppe": "Jeans",
+   "str": "32x32",
+   "i_shopify": -5
   },
   {
    "key": "Jeans 32x34",
-   "i_shopify": -39,
-   "leveringstid": "1–2 uker"
+   "gruppe": "Jeans",
+   "str": "32x34",
+   "i_shopify": 63
   },
   {
-   "key": "Hoodie XS",
-   "i_shopify": -25,
-   "leveringstid": "På lager"
+   "key": "Blå hoodie XS",
+   "gruppe": "Blå hoodie",
+   "str": "XS",
+   "i_shopify": 0
   },
   {
-   "key": "Hoodie S",
-   "i_shopify": -100,
-   "leveringstid": "På lager"
+   "key": "Blå hoodie S",
+   "gruppe": "Blå hoodie",
+   "str": "S",
+   "i_shopify": -57
   },
   {
-   "key": "Hoodie M",
-   "i_shopify": -22,
-   "leveringstid": "På lager"
+   "key": "Blå hoodie M",
+   "gruppe": "Blå hoodie",
+   "str": "M",
+   "i_shopify": 5
   },
   {
-   "key": "Hoodie L",
-   "i_shopify": -9,
-   "leveringstid": "På lager"
+   "key": "Blå hoodie L",
+   "gruppe": "Blå hoodie",
+   "str": "L",
+   "i_shopify": 16
+  },
+  {
+   "key": "Burgunder hoodie XS",
+   "gruppe": "Burgunder hoodie",
+   "str": "XS",
+   "i_shopify": 2
+  },
+  {
+   "key": "Burgunder hoodie S",
+   "gruppe": "Burgunder hoodie",
+   "str": "S",
+   "i_shopify": 9
+  },
+  {
+   "key": "Burgunder hoodie M",
+   "gruppe": "Burgunder hoodie",
+   "str": "M",
+   "i_shopify": 35
+  },
+  {
+   "key": "Burgunder hoodie L",
+   "gruppe": "Burgunder hoodie",
+   "str": "L",
+   "i_shopify": 10
   }
  ],
- "forsendelser": []
+ "forsendelser": [
+  {
+   "id": "hoodie-blaa-1des",
+   "status": "vei",
+   "dato": "",
+   "nar": "Om ca. 3–5 uker",
+   "notat": "200 blå hoodies, bestilt 1. desember",
+   "rader": [
+    {
+     "key": "Blå hoodie XS",
+     "antall": 33
+    },
+    {
+     "key": "Blå hoodie S",
+     "antall": 100
+    },
+    {
+     "key": "Blå hoodie M",
+     "antall": 51
+    },
+    {
+     "key": "Blå hoodie L",
+     "antall": 16
+    }
+   ]
+  }
+ ]
 }
