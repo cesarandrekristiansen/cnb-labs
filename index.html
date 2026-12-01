@@ -1253,7 +1253,11 @@ dash.draw('lag-lt', (el) => {
     const ds = new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'));
     return JSON.parse(await new Response(ds).text());
   }
-  function open(bundle) {
+  async function open(bundle) {
+    try {
+      const r = await fetch('lager.json?t=' + Date.now(), {cache: 'no-store'});
+      if (r.ok && !bundle.lager) { const L = await r.json(); bundle.lager = L.varer || []; bundle.forsendelser = L.forsendelser || []; bundle.lager_info = [{oppdatert: L.oppdatert}]; }
+    } catch (e) {}
     show(false);
     const st = document.getElementById('stamp'); if (st && bundle.laget) st.textContent = 'Oppdatert ' + bundle.laget;
     window.cnbLabLoad(bundle);
