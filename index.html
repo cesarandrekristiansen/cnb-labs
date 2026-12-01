@@ -144,6 +144,27 @@
 .lag-g h3{font-size:15px;font-weight:800;margin:0 0 4px}
 .lag-r{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px}
 .lag-r b{font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+#fak-tid{display:grid;grid-template-columns:repeat(4,1fr)}
+#fak-tid button{border-bottom:0}
+@media (max-width:640px){#fak-tid{grid-template-columns:repeat(2,1fr)}#fak-tid button:nth-child(2){border-right:0}#fak-tid button:nth-child(-n+2){border-bottom:1px solid var(--ink)}}
+.fak-felt{display:flex;flex-direction:column;gap:8px;margin-bottom:18px}
+.fak-felt>span{font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+.fak-fil{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border:1px dashed #bbb;padding:14px;cursor:pointer;font-size:15px}
+.fak-fil:hover{border-color:var(--ink)}
+.fak-fil input{position:absolute;opacity:0;width:1px;height:1px}
+.fak-fil b{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;border:1px solid var(--ink);padding:8px 10px;white-space:nowrap}
+.fak-fil em{font-style:normal;color:var(--mute);overflow-wrap:anywhere}
+.fak-knapp{font:inherit;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;padding:15px 28px;border:0;background:#111;color:#fff;cursor:pointer}
+.fak-knapp:disabled{background:#999;cursor:default}
+.fak-knapp.lys{background:#fff;color:var(--ink);border:1px solid var(--ink);padding:10px 14px;font-size:11px}
+.fak-svar{margin-top:18px;border-top:1px solid var(--line);padding-top:16px;display:flex;flex-direction:column;gap:14px}
+.fak-svar h3{font-size:15px;font-weight:800;margin:0}
+.fak-svar ul{margin:0;padding-left:18px;font-size:14px;line-height:1.6}
+.fak-svar .msg{font-size:14px;border-left:2px solid var(--ink);padding-left:10px;line-height:1.5}
+.fak-svar .msg.err{border-color:var(--bad);color:var(--bad)}
+.fak-svar .msg.warn{border-color:var(--warn)}
+.fak-endr{font-size:14px;padding:8px 0;border-bottom:1px solid var(--line);line-height:1.5}
+.fak-endr s{color:var(--mute)}
 @media (max-width:640px){
  .lab-title{font-size:26px}.lab-k-val{font-size:28px}.lab-card{padding:16px}
  .lab-sub{display:none}
@@ -420,6 +441,23 @@ body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-rig
     <div>
       <h2>Lager</h2>
       <p class="lab-hint" data-draw="lag-info">—</p>
+    </div>
+    <div class="lab-card" id="fak">
+      <p class="lab-k-label">Ny bestilling fra fabrikken</p>
+      <p class="lab-hint">Last opp fakturaen, velg når kunden får varen, og trykk Lagre. Antallet legges under «Kommer inn», og leveringstiden på nettsiden endres for de størrelsene.</p>
+      <label class="fak-felt"><span>1. Faktura (bilde eller PDF)</span>
+        <span class="fak-fil"><input type="file" id="fak-fil" accept="image/*,application/pdf"><b>Velg fil</b><em id="fak-filnavn">Ingen fil valgt</em></span>
+      </label>
+      <div class="fak-felt"><span>2. Når får kunden varen?</span>
+        <div class="lab-seg" id="fak-tid">
+          <button type="button" data-t="1–2 uker">1–2 uker</button>
+          <button type="button" data-t="2–3 uker">2–3 uker</button>
+          <button type="button" data-t="3–4 uker">3–4 uker</button>
+          <button type="button" data-t="4–6 uker">4–6 uker</button>
+        </div>
+      </div>
+      <button type="button" class="fak-knapp" id="fak-lagre">Lagre</button>
+      <div id="fak-svar"></div>
     </div>
     <div class="lab-two">
       <div class="lab-card" id="lag-telling">
@@ -1169,16 +1207,131 @@ dash.draw('lag-telling', (el) => {
 dash.draw('lag-inn', (el) => {
   const q = dash.data('forsendelser');
   if (q.status !== 'ok') return labFail(el, q);
-  const L = q.data.filter((f) => f.status !== 'mottatt').slice().sort((a, b) => String(a.dato || '').localeCompare(String(b.dato || '')));
+  const L = q.data.concat(window.cnbFaktura ? window.cnbFaktura.liste : []).filter((f) => f.status !== 'mottatt' && f.status !== 'angret').slice().sort((a, b) => String(a.dato || '').localeCompare(String(b.dato || '')));
   if (!L.length) { el.replaceChildren(labEl('p', 'lab-hint', 'Ingenting på vei.')); return; }
   el.replaceChildren(...L.map((f) => {
     const rader = f.rader || []; const g = labEl('div', 'lag-g');
-    const top = labEl('div', 'lag-r'); top.append(labEl('h3', null, f.dato ? labDag(String(f.dato)) : 'Uten dato'), labEl('span', 'lab-chip', labN(rader.reduce((a, r) => a + (Number(r.antall) || 0), 0)) + ' stk'));
+    const top = labEl('div', 'lag-r'); top.append(labEl('h3', null, f.dato ? (f.leveringstid ? 'Bestilt ' : '') + labDag(String(f.dato)) : 'Uten dato'), labEl('span', 'lab-chip', labN(rader.reduce((a, r) => a + (Number(r.antall) || 0), 0)) + ' stk'));
     g.append(top);
+    if (f.leveringstid) g.append(labEl('p', 'lab-hint', 'Kunden får varen om ' + f.leveringstid + (f.fakturanr ? ' · faktura ' + f.fakturanr : '')));
     rader.forEach((r) => { const row = labEl('div', 'lag-r'); row.append(labEl('span', null, r.key), labEl('b', null, '+' + labN(Number(r.antall)))); g.append(row); });
+    if (f.leveringstid && f.id) {
+      const k = labEl('button', 'fak-knapp lys', 'Mottatt'); k.type = 'button'; k.style.marginTop = '10px';
+      k.addEventListener('click', () => window.cnbFaktura.mottatt(f.id, k));
+      g.append(k);
+    }
     return g;
   }));
 });
+</script>
+<script>
+// LAGER: ny bestilling fra fabrikken (faktura -> «Kommer inn» + leveringstid i Shopify). Serverdel: verktoy/supabase-lager.ts
+(function(){
+  const FN = 'https://tinrwyhbnfgcckfbmkrl.supabase.co/functions/v1/lager';
+  const F = window.cnbFaktura = {liste: []};
+  let fil = null, tid = '', opptatt = false;
+  const $ = (id) => document.getElementById(id);
+  async function tok() {
+    const raw = localStorage.getItem('cnblab_key_v1'); if (!raw) throw new Error('Logg inn på nytt');
+    const h = await crypto.subtle.digest('SHA-256', Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)));
+    return [...new Uint8Array(h)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  }
+  async function kall(body) {
+    const r = await fetch(FN, {method: 'POST', headers: {'content-type': 'application/json', 'x-cnb': await tok()}, body: JSON.stringify(body)});
+    const j = await r.json().catch(() => ({feil: 'Svar uten innhold (' + r.status + ')'}));
+    if (!r.ok || j.feil) { const e = new Error(j.feil || ('Feil ' + r.status)); e.svar = j; throw e; }
+    return j;
+  }
+  async function last() { try { F.liste = (await kall({hva: 'liste'})).forsendelser || []; dash.setParams({}); } catch (e) { console.warn('lager', e); } }
+  F.last = last;
+  F.mottatt = async (id, k) => { k.disabled = true; try { await kall({hva: 'mottatt', id}); await last(); } catch (e) { k.disabled = false; alert(e.message); } };
+
+  // Bilder krympes (maks 2000 px, JPEG) så de går raskt opp og Claude kan lese dem. PDF sendes som den er.
+  const b64 = (buf) => { let s = ''; const u = new Uint8Array(buf); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  async function lesFil(f) {
+    if (f.type === 'application/pdf') { if (f.size > 20e6) throw new Error('PDF-en er for stor (maks 20 MB).'); return {type: f.type, data: b64(await f.arrayBuffer()), navn: f.name}; }
+    if (!/^image\//.test(f.type)) throw new Error('Velg et bilde eller en PDF.');
+    const img = await createImageBitmap(f);
+    const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.88));
+    return {type: 'image/jpeg', data: b64(await blob.arrayBuffer()), navn: f.name};
+  }
+  const el = labEl;
+  function msg(t, cls) { return el('p', 'msg' + (cls ? ' ' + cls : ''), t); }
+  function vis(...barn) { const box = el('div', 'fak-svar'); box.append(...barn); $('fak-svar').replaceChildren(box); }
+  const SPRAK = {en: 'engelsk', sv: 'svensk', da: 'dansk', de: 'tysk', fi: 'finsk', fr: 'fransk', nl: 'nederlandsk'};
+
+  function oppsummer(f) {
+    const deler = [];
+    const sum = f.rader.reduce((a, r) => a + r.antall, 0);
+    deler.push(msg(`Lagret. ${sum} stk lagt inn under «Kommer inn» (bestilt ${labDag(f.dato)}${f.fakturanr ? ', faktura ' + f.fakturanr : ''}).`));
+    deler.push(el('h3', null, 'Dette ble registrert'));
+    const ul = el('ul'); f.rader.forEach((r) => ul.append(el('li', null, `${r.key}: ${r.antall} stk`))); deler.push(ul);
+    const sh = f.shopify || {};
+    deler.push(el('h3', null, 'Leveringstid på nettsiden'));
+    if (sh.feil) deler.push(msg('Ble ikke endret: ' + sh.feil, 'err'));
+    if ((sh.endret || []).length) {
+      sh.endret.forEach((m) => {
+        const d = el('div', 'fak-endr'); d.append(el('s', null, m.fra), document.createTextNode(' → '), el('b', null, m.til));
+        const ov = Object.entries(m.ovNy || {}).filter(([l]) => !(m.ovFeil || []).includes(l));
+        if (ov.length) d.append(el('div', 'lab-hint', ov.map(([l, v]) => (SPRAK[l] || l) + ': ' + v).join(' · ')));
+        if ((m.ovFeil || []).length) d.append(el('div', 'lab-wait', 'Fikk ikke oppdatert ' + m.ovFeil.map((l) => SPRAK[l] || l).join(', ') + ' tekst. Den viser fortsatt gammel leveringstid.'));
+        deler.push(d);
+      });
+    } else if (!sh.feil) deler.push(msg('Ingen størrelser ble endret.', 'warn'));
+    (sh.hoppet || []).forEach((h) => deler.push(el('div', 'fak-endr lab-wait', h.key + ': ' + h.grunn)));
+    if ((f.annet || []).length) {
+      deler.push(el('h3', null, 'Ikke lagt inn (passet ikke med våre varer)'));
+      const u2 = el('ul'); f.annet.forEach((a) => u2.append(el('li', null, a))); deler.push(u2);
+    }
+    const angre = el('button', 'fak-knapp lys', 'Angre alt'); angre.type = 'button';
+    angre.addEventListener('click', async () => {
+      if (!confirm('Fjerne bestillingen fra «Kommer inn» og sette leveringstiden tilbake?')) return;
+      angre.disabled = true; angre.textContent = 'Angrer …';
+      try {
+        const r = await kall({hva: 'angre', id: f.id});
+        const d = [msg('Angret. Bestillingen er fjernet fra «Kommer inn».')];
+        r.tilbake.forEach((t) => d.push(el('div', 'fak-endr', t.key + ' er tilbake til «' + t.til + '».')));
+        r.hoppet.forEach((h) => d.push(el('div', 'fak-endr lab-wait', h.key + ': ' + h.grunn)));
+        vis(...d); await last();
+      } catch (e) { angre.disabled = false; angre.textContent = 'Angre alt'; alert(e.message); }
+    });
+    deler.push(angre);
+    return deler;
+  }
+
+  async function lagre(likevel) {
+    if (opptatt) return;
+    if (!fil) return vis(msg('Velg fakturaen først.', 'err'));
+    if (!tid) return vis(msg('Velg når kunden får varen.', 'err'));
+    opptatt = true; const b = $('fak-lagre'); b.disabled = true; b.textContent = 'Leser fakturaen …';
+    vis(msg('Leser fakturaen og oppdaterer nettsiden. Det tar ofte 20–40 sekunder.'));
+    try {
+      const r = await kall({hva: 'faktura', leveringstid: tid, fil: await lesFil(fil), likevel: !!likevel});
+      vis(...oppsummer(r.forsendelse));
+      fil = null; $('fak-fil').value = ''; $('fak-filnavn').textContent = 'Ingen fil valgt';
+      await last();
+    } catch (e) {
+      const d = [msg(e.message, 'err')];
+      if (e.svar && e.svar.duplikat) { const k = el('button', 'fak-knapp lys', 'Lagre likevel'); k.type = 'button'; k.addEventListener('click', () => lagre(true)); d.push(k); }
+      if (e.svar && (e.svar.annet || []).length) { const u = el('ul'); e.svar.annet.forEach((a) => u.append(el('li', null, a))); d.push(el('h3', null, 'Dette fant vi'), u); }
+      vis(...d);
+    } finally { opptatt = false; b.disabled = false; b.textContent = 'Lagre'; }
+  }
+
+  function init() {
+    if (!$('fak')) return;
+    $('fak-fil').addEventListener('change', (e) => { fil = e.target.files[0] || null; $('fak-filnavn').textContent = fil ? fil.name : 'Ingen fil valgt'; });
+    $('fak-tid').querySelectorAll('button').forEach((k) => k.addEventListener('click', () => {
+      tid = k.getAttribute('data-t'); $('fak-tid').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === k));
+    }));
+    $('fak-lagre').addEventListener('click', () => lagre(false));
+  }
+  const lastet = window.cnbLabLoad; window.cnbLabLoad = (b) => { lastet(b); last(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
 </script>
 <script>
 (function(){
