@@ -97,6 +97,19 @@ async function malAnnonse(gid: string) {
   return (d.list || []).find((x: any) => x.operation_status === "ENABLE") || (d.list || [])[0] || null;
 }
 const rens = (o: unknown) => JSON.parse(JSON.stringify(o, (_k, v) => (v === null ? undefined : v)), (_k, v) => (Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined) : v));
+// TikTok: nye grupper skal bruke «Maximum results» (ingen målpris). Med målpris 200–290 kr leverte nye grupper 0 kr (des. 2026).
+const utenMalpris = (o: Record<string, unknown>) => { for (const k of Object.keys(o)) if (/(bid|cost_cap|roas)/i.test(k)) delete o[k]; o.bid_type = "BID_TYPE_NO_BID"; return o; };
+// TikTok: ikke la TikTok lage eget innhold (AI-video, musikkbytte, oversettelse/dubbing, karuseller) i annonsene våre.
+const AUTO = /(auto|enhanc|refresh|dub|translat|carousel|aigc|smart_creative|generat)/i;
+const utenAutoInnhold = (o: Record<string, unknown>) => {
+  for (const [k, v] of Object.entries(o)) {
+    if (!AUTO.test(k) || /identity/i.test(k)) continue;
+    if (typeof v === "boolean") o[k] = false;
+    else if (typeof v === "string" && /^(ON|ENABLE|ENABLED|OPEN|TRUE)$/i.test(v)) o[k] = /^ON$/i.test(v) ? "OFF" : /^OPEN$/i.test(v) ? "CLOSE" : /^TRUE$/i.test(v) ? "FALSE" : "DISABLE";
+    else if (Array.isArray(v)) o[k] = [];
+  }
+  return o;
+};
 
 // Lenke per land: alltid cesarnoirblix.com, med riktig språk og valuta for landet.
 const SPRAK_URL: Record<string, string> = { NO: "", SE: "/sv", DK: "/da", FI: "/fi", DE: "/de", AT: "/de", CH: "/de", NL: "/nl", BE: "/nl", FR: "/fr", GB: "/en", IE: "/en", US: "/en-us" };
@@ -589,7 +602,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       }
       const skip = new Set(["adgroup_id", "adgroup_name", "campaign_id", "campaign_name", "create_time", "modify_time", "secondary_status", "operation_status", "budget", "schedule_start_time", "schedule_end_time", "min_budget", "advertiser_id"]);
       const base: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(mg)) if (!skip.has(k) && !/^(catalog|product_|shopping|store_|placement)/.test(k)) base[k] = v;
+      for (const [k, v] of Object.entries(mg)) if (!skip.has(k) && !/^(catalog|product_|shopping|store_|placement)/.test(k)) base[k] = v; utenMalpris(base); utenAutoInnhold(base);
       const dato = new Date().toISOString().slice(0, 10);
       const laget: any[] = [];
       for (const c of plan.celler) {
@@ -600,7 +613,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
         const id0 = ma.creative_list?.[0]?.creative_info || {};
         const ident: any = { identity_id: ma.ad_configuration?.identity_id || id0.identity_id, identity_type: ma.ad_configuration?.identity_type || id0.identity_type };
         const creative_list = plan.videoer.map((v: any) => ({ creative_info: rens({ ad_format: "SINGLE_VIDEO", material_name: String(v.navn || "CNB video").slice(0, 200), video_info: { video_id: v.video_id }, image_info: v.image_id ? [{ web_uri: v.image_id }] : undefined, ...ident }) }));
-        const ad = await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: gid, operation_status: "ENABLE", ad_name: `${dato} · ${c.navn}`, creative_list, ad_text_list: (() => { const tl = (plan.tekster_land && plan.tekster_land[c.land]) || plan.tekster; return (tl && tl.length) ? tl.map((t: string) => ({ ad_text: t.slice(0, 100) })) : plan.tekst ? [{ ad_text: plan.tekst.slice(0, 100) }] : ma.ad_text_list; })(), landing_page_url_list: [{ landing_page_url: (plan.lenker && plan.lenker[c.land]) || landLenke(plan.lenke || ma.landing_page_url_list?.[0]?.landing_page_url, c.land) }], ad_configuration: (() => { const cfg: any = { ...(ma.ad_configuration || {}) }; for (const k of Object.keys(cfg)) if (/^(product|catalog|shopping|promo)/.test(k)) delete cfg[k]; return cfg; })() }));
+        const ad = await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: gid, operation_status: "ENABLE", ad_name: `${dato} · ${c.navn}`, creative_list, ad_text_list: (() => { const tl = (plan.tekster_land && plan.tekster_land[c.land]) || plan.tekster; return (tl && tl.length) ? tl.map((t: string) => ({ ad_text: t.slice(0, 100) })) : plan.tekst ? [{ ad_text: plan.tekst.slice(0, 100) }] : ma.ad_text_list; })(), landing_page_url_list: [{ landing_page_url: (plan.lenker && plan.lenker[c.land]) || landLenke(plan.lenke || ma.landing_page_url_list?.[0]?.landing_page_url, c.land) }], ad_configuration: (() => { const cfg: any = { ...(ma.ad_configuration || {}) }; for (const k of Object.keys(cfg)) if (/^(product|catalog|shopping|promo)/.test(k)) delete cfg[k]; return utenAutoInnhold(cfg); })() }));
         laget.push({ celle: c.navn, adgroup_id: gid, ad_id: String(ad.smart_plus_ad_id || "") });
       }
       // Sterke vinnere kopieres til skaleringskampanjen (samme målgruppe, videoer og tekster, dobbelt budsjett).
@@ -619,11 +632,11 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
             const oa = (await tt("/smart_plus/ad/get/", { advertiser_id: ADV, page_size: 20, filtering: { adgroup_ids: [String(s.id)] } })).list?.[0];
             if (!og || !oa) continue;
             const kb: Record<string, unknown> = {};
-            for (const [k, v] of Object.entries(og)) if (!skip.has(k) && v !== null && v !== "") kb[k] = v;
+            for (const [k, v] of Object.entries(og)) if (!skip.has(k) && v !== null && v !== "") kb[k] = v; utenMalpris(kb); utenAutoInnhold(kb);
             const ng = await tt("/smart_plus/adgroup/create/", null, rens({ ...kb, advertiser_id: ADV, request_id: rid(), campaign_id: sid, adgroup_name: `${dato} · ${s.navn}`, operation_status: "ENABLE", budget_mode: "BUDGET_MODE_DYNAMIC_DAILY_BUDGET", budget: s.nytt, schedule_type: "SCHEDULE_FROM_NOW", schedule_start_time: new Date(Date.now() + 5 * 60e3).toISOString().slice(0, 19).replace("T", " "), targeting_spec: og.targeting_spec }));
             const ngid = String(ng.adgroup_id);
             const cl = (oa.creative_list || []).map((x: any) => ({ creative_info: Object.fromEntries(Object.entries(x.creative_info || {}).filter(([k]) => !/^(ad_material_id|material_id|creative_id)$/.test(k))) }));
-            await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: ngid, operation_status: "ENABLE", ad_name: `${dato} · ${s.navn} (skalering)`, creative_list: cl, ad_text_list: oa.ad_text_list, landing_page_url_list: oa.landing_page_url_list, ad_configuration: oa.ad_configuration }));
+            await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: ngid, operation_status: "ENABLE", ad_name: `${dato} · ${s.navn} (skalering)`, creative_list: cl, ad_text_list: oa.ad_text_list, landing_page_url_list: oa.landing_page_url_list, ad_configuration: utenAutoInnhold({ ...(oa.ad_configuration || {}) }) }));
             skalert.push({ navn: s.navn, fra: String(s.id), til: ngid, budsjett: s.nytt });
           } catch (e) { await logg("Skalering feilet", { navn: s.navn, feil: String((e as Error).message || e).slice(0, 200) }); }
         }
