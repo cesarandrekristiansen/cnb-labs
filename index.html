@@ -139,6 +139,13 @@
 .lab-table td{padding:10px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 .lab-table tr.top td{font-weight:700}
 .lab-scroll{overflow-x:auto}
+.lag-f{border-top:1px solid var(--line);padding:14px 0}
+.lag-f:first-child{border-top:0;padding-top:0}
+.lag-ftop{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.lag-f ul{list-style:none;margin:8px 0;padding:0}
+.lag-f li{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.lag-lt{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.lag-lt small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
 @media (max-width:640px){
  .lab-title{font-size:26px}.lab-k-val{font-size:28px}.lab-card{padding:16px}
  .lab-sub{display:none}
@@ -183,6 +190,7 @@ body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-rig
       <button type="button" data-tab="regler">Regelbok</button>
       <button type="button" data-tab="annonser">Annonser</button>
       <button type="button" data-tab="kundeservice">Kundeservice</button>
+      <button type="button" data-tab="lager">Lager</button>
     </nav>
   </div>
 
@@ -409,6 +417,32 @@ body{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-rig
     </div>
   </section>
 
+  <!-- LAGER -->
+  <section class="lab-pane" id="lager" data-fane="lager" hidden>
+    <div>
+      <h2>Lager</h2>
+      <p class="lab-hint" data-draw="lag-info">—</p>
+    </div>
+    <div data-draw="lag-varsel"></div>
+    <div class="lab-card" id="lag-oversikt">
+      <h2>Lager nå og etter levering</h2>
+      <p class="lab-hint">«I Shopify» er det som kan selges nå. Minus betyr bestillinger som venter på varer. «Kommer» er varer på vei. «Etter» er det du har når de har kommet.</p>
+      <div class="lab-scroll" data-draw="lag-tabell"></div>
+    </div>
+    <div class="lab-two">
+      <div class="lab-card" id="lag-forsendelser">
+        <h2>Varer på vei</h2>
+        <p class="lab-hint">Send pakkeliste eller kvittering til Claude i chatten, så legges den inn her.</p>
+        <div data-draw="lag-fors"></div>
+      </div>
+      <div class="lab-card" id="lag-levering">
+        <h2>Leveringstid på nettsiden</h2>
+        <p class="lab-hint">Det kundene ser nå, og hva det burde stå. Si «oppdater leveringstid» til Claude for å endre.</p>
+        <div data-draw="lag-lt"></div>
+      </div>
+    </div>
+  </section>
+
   <details id="om">
     <summary>Hvordan regnes dette?</summary>
     <p>Startkraft = hvor mange av de som så videoen som fortsatt så etter 2 sekunder (fra TikTok Studio). Bra / Greit / Dårlig: views sammenlignet med midten av alle videoer lagt ut 15 dager før og etter. Videoer yngre enn 2 dager vurderes ikke.</p>
@@ -538,7 +572,7 @@ dash.calc('kandidater', {
 <script>
 // Faner og knapper (bare klasser og hidden utenfor tegningene)
 function labVisFane(f) {
-  if (!['idag', 'salg', 'videoer', 'regler', 'annonser', 'kundeservice'].includes(f)) f = 'idag';
+  if (!['idag', 'salg', 'videoer', 'regler', 'annonser', 'kundeservice', 'lager'].includes(f)) f = 'idag';
   document.querySelectorAll('[data-fane]').forEach((s) => { s.hidden = s.getAttribute('data-fane') !== f; });
   document.querySelectorAll('#faner button').forEach((b) => { const on = b.getAttribute('data-tab') === f; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
 }
@@ -1125,6 +1159,71 @@ dash.draw('ks-tabell', (el) => {
     tb.append(tr);
   });
   t.append(th, tb); el.replaceChildren(t);
+});
+</script>
+<script>
+// LAGER
+dash.calc('lager_status', {
+  title: 'Lager nå og etter levering',
+  description: 'Per størrelse: kan selges nå i Shopify, antall på vei, sum etter levering, og forslag til leveringstid (uker til første forsendelse som dekker bestillingene, pluss 1 uke frakt).',
+  inputs: ['lager', 'forsendelser'],
+  fn: (lager, fors) => {
+    const aapne = fors.filter((f) => f.status !== 'mottatt').slice().sort((a, b) => String(a.dato || '').localeCompare(String(b.dato || '')));
+    return lager.map((v) => {
+      const naa = Number(v.i_shopify); let kommer = 0;
+      aapne.forEach((f) => (f.rader || []).forEach((r) => { if (r.key === v.key) kommer += Number(r.antall) || 0; }));
+      let forslag = naa > 0 ? 'På lager' : v.leveringstid;
+      if (naa <= 0) { let har = naa; for (const f of aapne) { (f.rader || []).forEach((r) => { if (r.key === v.key) har += Number(r.antall) || 0; }); if (har > 0 && f.dato) { const w = Math.max(1, Math.ceil(((Date.parse(f.dato) - Date.now()) / 864e5 + 7) / 7)); forslag = w <= 2 ? '1–2 uker' : w <= 3 ? '2–3 uker' : w <= 4 ? '3–4 uker' : w <= 6 ? '4–6 uker' : w <= 8 ? '6–8 uker' : '8–10 uker'; break; } } }
+      return {key: v.key, i_shopify: naa, kommer, etter: naa + kommer, leveringstid: v.leveringstid, forslag};
+    });
+  },
+});
+dash.draw('lag-info', (el) => { const q = dash.data('lager_info'); const t = q.data && q.data[0] && q.data[0].oppdatert; el.textContent = t ? 'Tall fra Shopify, hentet ' + t + '.' : 'Lagertallene kommer ved neste oppdatering.'; });
+dash.draw('lag-varsel', (el) => {
+  const q = dash.data('lager_status');
+  if (q.status !== 'ok' || !q.data.length) { el.replaceChildren(); return; }
+  const m = q.data.filter((r) => r.etter < 0);
+  const c = labEl('div', 'lab-card lab-hero');
+  if (m.length) c.append(labEl('p', 'lab-k-label', 'Mangler varer'), labEl('p', 'lab-note lab-bad', m.map((r) => r.key + ': mangler ' + -r.etter).join(' · ')));
+  else c.append(labEl('p', 'lab-note lab-good', 'Alle bestillinger kan sendes når varene som er på vei, har kommet.'));
+  el.replaceChildren(c);
+});
+dash.draw('lag-tabell', (el) => {
+  const q = dash.data('lager_status');
+  if (q.status !== 'ok') return labFail(el, q);
+  if (!q.data.length) { el.replaceChildren(labEl('p', 'lab-hint', 'Ingen lagertall ennå.')); return; }
+  const t = labEl('table', 'lab-table'); const th = labEl('thead'); const hr = labEl('tr');
+  [['Vare', ''], ['I Shopify', ''], ['Kommer', ''], ['Etter', ''], ['På nettsiden', 'hide-m']].forEach(([h, c]) => hr.append(labEl('th', c || null, h))); th.append(hr);
+  const tb = labEl('tbody');
+  q.data.forEach((r) => {
+    const tr = labEl('tr'); const e = labEl('td', r.etter < 0 ? 'lab-bad' : 'lab-good', labN(r.etter)); e.style.fontWeight = '800';
+    tr.append(labEl('td', null, r.key), labEl('td', r.i_shopify < 0 ? 'lab-bad' : null, labN(r.i_shopify)), labEl('td', null, r.kommer ? '+' + labN(r.kommer) : '–'), e, labEl('td', 'hide-m', r.leveringstid));
+    tb.append(tr);
+  });
+  t.append(th, tb); el.replaceChildren(t);
+});
+dash.draw('lag-fors', (el) => {
+  const q = dash.data('forsendelser');
+  if (q.status !== 'ok') return labFail(el, q);
+  const L = q.data.filter((f) => f.status !== 'mottatt').slice().sort((a, b) => String(a.dato || '').localeCompare(String(b.dato || '')));
+  if (!L.length) { el.replaceChildren(labEl('p', 'lab-hint', 'Ingen varer på vei.')); return; }
+  el.replaceChildren(...L.map((f) => {
+    const rader = f.rader || []; const c = labEl('div', 'lag-f'); const top = labEl('div', 'lag-ftop');
+    top.append(labEl('b', null, 'Kommer' + (f.dato ? ' ' + labDag(String(f.dato)) : '')), labEl('span', 'lab-chip', labN(rader.reduce((a, r) => a + (Number(r.antall) || 0), 0)) + ' stk'));
+    c.append(top); if (f.notat) c.append(labEl('div', 'lab-hint', f.notat));
+    const ul = labEl('ul'); rader.forEach((r) => { const li = labEl('li'); li.append(labEl('span', null, r.key), labEl('b', null, labN(Number(r.antall)))); ul.append(li); });
+    c.append(ul); return c;
+  }));
+});
+dash.draw('lag-lt', (el) => {
+  const q = dash.data('lager_status');
+  if (q.status !== 'ok') return labFail(el, q);
+  if (!q.data.length) { el.replaceChildren(labEl('p', 'lab-hint', 'Ingen lagertall ennå.')); return; }
+  el.replaceChildren(...q.data.map((r) => {
+    const d = labEl('div', 'lag-lt'); const l = labEl('div', null, r.key); l.append(labEl('small', null, 'Nå: ' + r.leveringstid));
+    const ok = r.forslag === r.leveringstid;
+    d.append(l, labEl('span', ok ? 'lab-good' : 'lab-bad', ok ? 'Riktig' : 'Bør være: ' + r.forslag)); return d;
+  }));
 });
 </script>
 <script>
