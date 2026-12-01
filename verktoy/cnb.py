@@ -7,6 +7,7 @@
 #   python3 verktoy/cnb.py annonser annonser.json
 #   python3 verktoy/cnb.py tiktok poster.json [innsikt.txt]
 #   python3 verktoy/cnb.py kundeservice saker.json   -> e-postsaker (retur, bytte, grunn, størrelse)
+#   python3 verktoy/cnb.py lager lager.json          -> lager fra Shopify + varer på vei
 #   python3 verktoy/cnb.py lag [ÅÅÅÅ-MM-DD]         -> bygger og krypterer data.enc og state.enc
 #   python3 verktoy/cnb.py status                    -> viser når hver del sist ble oppdatert
 import os, sys, json, gzip, hashlib, subprocess, datetime as dt
@@ -238,11 +239,14 @@ def lag(dato=None):
         p = os.path.join(W, n + '.json')
         if os.path.exists(p): b[n] = json.load(open(p))
     if isinstance(b.get('kamp7'), dict): b['kamp7_periode'] = {k: b['kamp7'].get(k) for k in ('fra', 'til')}; b['kamp7'] = b['kamp7'].get('kampanjer', [])
+    pl = os.path.join(W, 'lager.json')
+    if os.path.exists(pl):
+        LG = json.load(open(pl)); b['lager'] = LG.get('varer') or []; b['forsendelser'] = LG.get('forsendelser') or []; b['lager_info'] = [{'oppdatert': LG.get('oppdatert')}]
     pk = os.path.join(W, 'kundeservice.json')
     if os.path.exists(pk):
         K = json.load(open(pk)); b['ks'] = K['saker']; b['ks_info'] = [{'sjekket': K.get('sjekket')}]
     skriv_enc(os.path.join(REPO, 'data.enc'), b)
-    filer = {n: jl(n) for n in ('poster.json', 'kampanjer.json', 'orders_raw.json', 'ordre.json', 'dager.json') + tuple(x for x in ('kamp7.json', 'tiltak.json', 'kundeservice.json') if os.path.exists(os.path.join(W, x)))}
+    filer = {n: jl(n) for n in ('poster.json', 'kampanjer.json', 'orders_raw.json', 'ordre.json', 'dager.json') + tuple(x for x in ('kamp7.json', 'tiltak.json', 'kundeservice.json', 'lager.json') if os.path.exists(os.path.join(W, x)))}
     filer['video_insights.txt'] = open(os.path.join(W, 'video_insights.txt'), encoding='utf-8').read()
     skriv_enc(os.path.join(REPO, 'state.enc'), {'filer': filer, 'meta': m})
     # sjekk
@@ -288,6 +292,23 @@ def kundeservice(fil):
     js('kundeservice.json', K); meta_sett('kundeservice')
     print('Kundeservice:', len(K['saker']), 'saker,', sum(1 for s in K['saker'] if s.get('apen')), 'venter på svar')
 
+def lager(fil):
+    """lager.json: {"oppdatert": "YYYY-MM-DD HH:MM" (valgfri),
+         "varer": [{"key": "Jeans 30x32" | "Hoodie S" ..., "produkt", "str", "i_shopify": available (kan være minus), "leveringstid": "1–2 uker" | "På lager"}]  (alle aktive varianter, fra Shopify),
+         "forsendelser": [{"id", "status": "vei" | "mottatt", "dato": "YYYY-MM-DD" (når de kommer), "notat", "rader": [{"key", "antall"}]}]}
+    "varer" erstatter alt. "forsendelser" med samme id oppdateres, nye legges til. Mottatte eldre enn 30 dager fjernes."""
+    ny = json.load(open(fil))
+    p = os.path.join(W, 'lager.json')
+    L = json.load(open(p)) if os.path.exists(p) else {'varer': [], 'forsendelser': []}
+    if ny.get('varer') is not None: L['varer'] = ny['varer']
+    by = {f['id']: f for f in L.get('forsendelser') or []}
+    for f in ny.get('forsendelser') or []: by[f['id']] = {**by.get(f['id'], {}), **f}
+    grense = (dt.datetime.now(Z).date() - dt.timedelta(days=30)).isoformat()
+    L['forsendelser'] = sorted([f for f in by.values() if not (f.get('status') == 'mottatt' and (f.get('dato') or '') < grense)], key=lambda f: f.get('dato') or '')
+    L['oppdatert'] = ny.get('oppdatert') or dt.datetime.now(Z).strftime('%Y-%m-%d %H:%M')
+    js('lager.json', L); meta_sett('lager')
+    print('Lager:', len(L['varer']), 'varianter,', sum(1 for f in L['forsendelser'] if f.get('status') != 'mottatt'), 'forsendelser på vei')
+
 def status():
     st = les_enc(os.path.join(REPO, 'state.enc'))
     print(json.dumps(st.get('meta', {}), ensure_ascii=False))
@@ -303,5 +324,6 @@ if __name__ == '__main__':
     elif c == 'kamp7': kamp7(sys.argv[2])
     elif c == 'tiltak': tiltak(sys.argv[2])
     elif c == 'kundeservice': kundeservice(sys.argv[2])
+    elif c == 'lager': lager(sys.argv[2])
     elif c == 'status': status()
     else: print(__doc__ or open(__file__).read().split('\nimport')[0])
