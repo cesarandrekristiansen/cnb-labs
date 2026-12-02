@@ -140,6 +140,34 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."]}`;
   } catch { return tekster; }
 }
 
+// Feil vi har gjort og regelen appen følger etterpå. Hver lærdom gjelder én plattform: TikTok og Meta lærer hver for seg
+// (ulike målgrupper, sporing og kostnader, Meta-partneren tar 10 %). Nye lærdommer legges til med hva: "ny_laerdom".
+const LAERDOMMER = [
+  { dato: "2026-12-01", plattform: "tiktok", feil: "Nye testgrupper med målpris 200–290 kr brukte 0 kr.", regel: "Nye grupper bruker «Maximum results» uten målpris (utenMalpris)." },
+  { dato: "2026-12-01", plattform: "tiktok", feil: "TikTok la på AI-innhold (oversett/dub, musikk-refresh, karuseller) av seg selv.", regel: "Alt automatisk/AI-innhold er av på alle nye annonser (utenAutoInnhold)." },
+  { dato: "2026-12-02", plattform: "tiktok", feil: "Nødbremsen stoppet alle kampanjer på dag 1 av en ny test (ca. 250 kr per gruppe, fortsatt i læring).", regel: "Nødbremsen teller ikke tap fra grupper under 3 dager gamle som har brukt under 450 kr. De vurderes av regelen «450 kr uten kjøp» i stedet." },
+  { dato: "2026-12-02", plattform: "alle", feil: "Fare for å blande TikTok- og Meta-tall.", regel: "TikTok-tall styrer bare TikTok, Meta-tall styrer bare Meta: egne vinnere, målgrupper og null-grense (TikTok ca. 3,2, Meta ca. 4,9)." },
+];
+async function laerdommer(plattform?: string) {
+  const egne = JSON.parse((await getKv("laerdommer")) || "[]");
+  const alle = [...egne, ...LAERDOMMER].sort((a: any, b: any) => String(b.dato).localeCompare(String(a.dato)));
+  return plattform ? alle.filter((l: any) => l.plattform === plattform || l.plattform === "alle") : alle;
+}
+// Hvor mye som er brukt i dag i nye testgrupper som fortsatt lærer (under 3 dager gamle og under 450 kr i dag).
+// De holdes utenfor nødbremsen, fordi regelen «450 kr uten kjøp» allerede tar dem én og én.
+async function iDagLaering() {
+  const naa = Date.now();
+  const nye = new Set((await spGet("/smart_plus/adgroup/get/")).filter((g: any) => g.operation_status === "ENABLE" && g.create_time && naa - Date.parse(String(g.create_time).replace(" ", "T") + "Z") < 3 * 864e5).map((g: any) => String(g.adgroup_id)));
+  if (!nye.size) return { brukt: 0, salg: 0 };
+  const rep = await tt("/report/integrated/get/", { advertiser_id: ADV, report_type: "BASIC", data_level: "AUCTION_ADGROUP", dimensions: ["adgroup_id"], metrics: ["spend", "complete_payment_roas"], start_date: dag(0), end_date: dag(0), page_size: 200 });
+  let brukt = 0, salg = 0;
+  for (const x of rep.list || []) {
+    const br = Number(x.metrics.spend || 0);
+    if (nye.has(String(x.dimensions.adgroup_id)) && br < 450) { brukt += br; salg += br * Number(x.metrics.complete_payment_roas || 0); }
+  }
+  return { brukt, salg };
+}
+
 const STD = { maks_dag: 2500, min_roas: 2.5, maks_tap: 1500, auto_skaler: false, nodbrems_auto: false };
 async function innst() { return { ...STD, ...JSON.parse((await getKv("innstillinger")) || "{}") }; }
 async function iDag() {
@@ -163,8 +191,10 @@ async function autopilot(av: string) {
   const ut: string[] = [];
   if ((await getKv("nodbrems"))) return { ut: ["Nødbremsen er på. Ingenting gjort."] };
   const d = await iDag();
-  const tapIDag = d.brukt - d.brukt * d.roas * MARGIN.blandet;
-  if (s.nodbrems_auto && (d.brukt > s.maks_dag * 1.15 || (d.brukt > 800 && tapIDag > s.maks_tap))) {
+  // Tap regnes uten nye grupper som fortsatt lærer (se LAERDOMMER 2026-12-02).
+  const l = await iDagLaering().catch(() => ({ brukt: 0, salg: 0 }));
+  const tapIDag = (d.brukt - l.brukt) - (d.brukt * d.roas - l.salg) * MARGIN.blandet;
+  if (s.nodbrems_auto && (d.brukt > s.maks_dag * 1.15 || (d.brukt - l.brukt > 800 && tapIDag > s.maks_tap))) {
     const n = await nodbrems(d.brukt > s.maks_dag * 1.15 ? `Brukt ${Math.round(d.brukt)} kr i dag, over grensen ${s.maks_dag} kr` : `Tap i dag ca. ${Math.round(tapIDag)} kr, over grensen ${s.maks_tap} kr`);
     return { ut: [`Nødbrems: ${n} kampanjer skrudd av.`] };
   }
@@ -288,6 +318,7 @@ async function kunnskap() {
   const grp: Record<string, any> = {};
   const add = (dim: string, verdi: string, r: any) => { if (!verdi) return; const k = dim + "|" + verdi; const o = grp[k] ||= { dim, verdi, brukt: 0, salg: 0, fort: 0, kjop: 0, videoer: new Set(), dager: new Set() }; o.brukt += r.brukt; o.salg += r.verdi; o.kjop += r.kjop; o.fort += r.verdi * MARGIN[r.produkt || "blandet"] - r.brukt; if (r.video_id) o.videoer.add(r.video_id); o.dager.add(r.dato); };
   for (const r of alle) {
+    if ((r.plattform || "tiktok") !== "tiktok") continue; // TikTok og Meta lærer hver for seg
     r.brukt = Number(r.brukt); r.verdi = Number(r.verdi); r.kjop = Number(r.kjop);
     add("Land", r.land, r); add("Alder", r.alder, r); add("Produkt", r.produkt, r);
     const t = T[r.video_id];
@@ -677,7 +708,14 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const h = JSON.parse((await getKv("publikum_historikk")) || "[]"); if (!h.length || h[0].dato !== p.dato) h.unshift(p); else h[0] = p; await setKv("publikum_historikk", JSON.stringify(h.slice(0, 104)));
       return json({ ok: true });
     }
-    if (hva === "kunnskap") return json({ ...(await kunnskap()), organisk: await organiskKunnskap().catch(() => null) });
+    if (hva === "kunnskap") return json({ ...(await kunnskap()), organisk: await organiskKunnskap().catch(() => null), laerdommer: await laerdommer() });
+    if (hva === "laerdommer") return json({ laerdommer: await laerdommer(b.plattform ? String(b.plattform) : undefined) });
+    if (hva === "ny_laerdom") {
+      const pl = String(b.plattform || ""); if (!["tiktok", "meta", "alle"].includes(pl) || !b.feil || !b.regel) return json({ feil: "Trenger plattform (tiktok/meta/alle), feil og regel" }, 400);
+      const egne = JSON.parse((await getKv("laerdommer")) || "[]"); egne.unshift({ dato: dag(0), plattform: pl, feil: String(b.feil).slice(0, 300), regel: String(b.regel).slice(0, 300) });
+      await setKv("laerdommer", JSON.stringify(egne.slice(0, 200))); await logg("Ny lærdom", { plattform: pl, feil: b.feil });
+      return json({ ok: true });
+    }
     if (hva === "hent_historikk") {
       // Fyll databasen bakover, 30 dager per kall.
       const slutt = Number(b.fra_dager || 30), start = Math.max(slutt - 29, 1);
