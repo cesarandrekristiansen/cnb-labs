@@ -40,7 +40,7 @@ type Melding = { id: string; fra: "kunde" | "oss"; navn: string; tid: number; te
 type Sak = {
   id: string; kunde: string; epost: string; emne: string; type: string; status: "ny" | "pågår" | "ferdig";
   meldinger: Melding[]; notater: string[]; utkast: string; mal: string; aarsak: string | null;
-  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean; skjult?: boolean;
+  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean; skjult?: boolean; sjekket?: number;
 };
 const SIGNATUR = "Med vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com";
 const LOGO = "https://cesarnoirblix.com/cdn/shop/files/CNB_Logo_Sort_12e3ecc7-9f11-482f-b829-18d1738523c6.jpg?v=1787760087&width=160";
@@ -300,6 +300,30 @@ async function lagre(saker: Record<string, Sak>) {
 }
 const grunnSok = (g: any) => `${g.filter || ""} -in:spam -in:trash -in:chats -in:drafts`.trim();
 
+// Linn kan ha svart i en ny mail i stedet for å svare i samme tråd (vanlig for mailer fra kontaktskjemaet).
+// Se etter sendt mail til kunden etter at saken kom inn. Finnes det, er saken besvart.
+async function svartIEgenTraad(sak: Sak) {
+  sak.sjekket = Date.now();
+  if (sak.forsteSvar || !sak.epost) return false;
+  const q = `in:sent to:${sak.epost} after:${Math.floor(sak.opprettet / 1000)}`;
+  const l = await gmail(`/messages?maxResults=1&q=${encodeURIComponent(q)}`);
+  const m = l.messages?.[0];
+  if (!m) return false;
+  const msg = await gmail(`/messages/${m.id}?format=metadata&metadataHeaders=Date`);
+  const tid = Number(msg.internalDate) || Date.now();
+  sak.forsteSvar = tid;
+  if (sak.status !== "ferdig") { sak.status = "ferdig"; sak.utkast = ""; sak.notater.push(`Besvart i en egen mail ${new Date(tid).toLocaleDateString("nb-NO")} (funnet i Sendt)`); }
+  return true;
+}
+async function sjekkSvar(maks: number) {
+  const saker: Record<string, Sak> = await getJson("ks_saker", {});
+  const aapne = Object.values(saker).filter((x) => x.status !== "ferdig" && !x.skjult && !x.forsteSvar && (!x.sjekket || Date.now() - x.sjekket > 12 * 36e5)).slice(0, maks);
+  let funnet = 0;
+  for (const sak of aapne) { try { if (await svartIEgenTraad(sak)) funnet++; } catch { /* prøv igjen neste gang */ } }
+  const alle = await lagre(saker);
+  return { sjekket: aapne.length, funnet, saker: alle };
+}
+
 // Nye og oppdaterte mailer siste 7 dager (også arkiverte og svar vi har sendt).
 async function hent() {
   const saker: Record<string, Sak> = await getJson("ks_saker", {});
@@ -308,6 +332,10 @@ async function hent() {
   const list = await gmail(`/threads?maxResults=40&q=${encodeURIComponent(grunnSok(g) + " newer_than:7d")}`);
   const ctx = { vurdert: 0, maks: 12, nye: 0 };
   for (const t of list.threads || []) await behandle(t, saker, min, ctx);
+  // Sjekk noen få åpne saker om gangen om de er besvart i en egen mail.
+  for (const sak of Object.values(saker).filter((x) => x.status !== "ferdig" && !x.skjult && !x.forsteSvar && (!x.sjekket || Date.now() - x.sjekket > 12 * 36e5)).slice(0, 5)) {
+    try { await svartIEgenTraad(sak); } catch { /* prøv igjen neste gang */ }
+  }
   const alle = await lagre(saker);
   await setKv("ks_sist", String(Date.now()));
   return { nye: ctx.nye, saker: alle };
@@ -402,6 +430,7 @@ Deno.serve(async (req) => {
     }
     if (hva === "hent") return json(await hent());
     if (hva === "importer") return json(await importer(!!b.start));
+    if (hva === "sjekk_svar") return json(await sjekkSvar(Math.min(Number(b.maks) || 25, 60)));
 
     const saker: Record<string, Sak> = await getJson("ks_saker", {});
     const sak = saker[String(b.id)];
