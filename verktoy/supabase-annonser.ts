@@ -215,11 +215,14 @@ async function metaKunnskap(tving = false) {
     .filter((o) => o.dim !== "Annonse" || o.brukt >= 200)
     .sort((a, b) => a.dim.localeCompare(b.dim) || b.per100 - a.per100);
   const totalt = ads.reduce((a, x) => a + Number(x.spend || 0), 0);
-  const res = { laget: new Date().toISOString(), brukt: Math.round(totalt), be: META_BE, funn: ut };
+  const fortTot = ads.reduce((a, x) => a + metaKjop(x.action_values) / META_BE - Number(x.spend || 0), 0);
+  const snitt = totalt ? Math.round((fortTot / totalt) * 100) : 0; // fortjeneste per 100 kr for hele Meta-kontoen
+  const res = { laget: new Date().toISOString(), brukt: Math.round(totalt), be: META_BE, snitt, funn: ut };
   await setKv("meta_kunnskap", JSON.stringify(res));
   return res;
 }
-// Poeng for en Meta-målgruppe ut fra Meta-tallene: snitt av fortjeneste per 100 kr for alder, kjønn og land den treffer.
+// Poeng for en Meta-målgruppe: hvor mye bedre eller verre alder, kjønn og land den treffer har gjort enn snittet på Meta
+// (relativt, siden hele Meta-historikken ligger under null-grensen: da skal vi velge de beste, ikke ta ut alt).
 function metaPoeng(c: any, kn: any) {
   const F = (kn?.funn || []).filter((f: any) => f.sikkerhet !== "lite data");
   const treff: any[] = [];
@@ -227,8 +230,9 @@ function metaPoeng(c: any, kn: any) {
   if (c.kjonn) { const f = F.find((x: any) => x.dim === "Kjønn" && x.verdi === (c.kjonn[0] === 2 ? "Kvinner" : "Menn")); if (f) treff.push(f); }
   const lf = F.find((x: any) => x.dim === "Land" && x.verdi === ({ NO: "Norge", SE: "Sverige", DK: "Danmark" } as any)[c.land]); if (lf) treff.push(lf);
   if (!treff.length) return { poeng: null, tekst: "" };
-  const poeng = Math.round(treff.reduce((s, f) => s + f.per100, 0) / treff.length);
-  return { poeng, tekst: `Meta-tall: ${treff.map((f) => `${f.dim.toLowerCase()} ${f.verdi} ${f.per100 > 0 ? "+" : ""}${f.per100} kr per 100 kr`).join(", ")}.` };
+  const snitt = Number(kn?.snitt || 0);
+  const poeng = Math.round(treff.reduce((s, f) => s + f.per100, 0) / treff.length - snitt);
+  return { poeng, tekst: `Meta-tall (${poeng >= 0 ? "+" : ""}${poeng} mot snittet ${snitt} kr per 100 kr): ${treff.map((f) => `${f.dim.toLowerCase()} ${f.verdi} ${f.per100 > 0 ? "+" : ""}${f.per100} kr per 100 kr`).join(", ")}.` };
 }
 // Ingen Advantage+ kreative tillegg (Meta skal ikke endre videoene eller tekstene våre).
 // Meta har endret dette flere ganger, så vi prøver samlet «standard_enhancements» først og så hver funksjon for seg.
@@ -865,8 +869,8 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const { R } = await metaTestResultater();
       const kn = await metaKunnskap().catch(() => null);
       const vurdert = META_POOL.map((c) => { const d: any = { ...c, ...metaDom(R[c.navn]) }; const p = metaPoeng(c, kn); d.poeng = p.poeng; if (p.tekst) d.tekst = `${d.tekst} ${p.tekst}`.trim();
-        // Ikke testet før, men Meta-historikken sier at denne målgruppen taper klart: ta den ut.
-        if (d.status === "ny" && p.poeng !== null && p.poeng < -40) d.status = "taper"; return d; });
+        // Ikke testet før, men Meta-historikken sier at denne målgruppen gjør klart verre enn snittet: ta den ut.
+        if (d.status === "ny" && p.poeng !== null && p.poeng < -25) d.status = "taper"; return d; });
       const tattUt = vurdert.filter((c) => c.status === "taper");
       const vinnere = vurdert.filter((c) => c.status === "vinner");
       const p0 = (c: any) => (c.poeng === null || c.poeng === undefined ? 0 : c.poeng);
