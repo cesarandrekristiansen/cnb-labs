@@ -113,11 +113,13 @@ function shopDomene() {
   const s = (Deno.env.get("SHOPIFY_SHOP") || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   return s.includes(".") ? s : s + ".myshopify.com";
 }
-async function shopify(query: string, variables: any) {
+async function shopify(query: string, variables: any, igjen = true): Promise<any> {
   const r = await fetch(`https://${shopDomene()}/admin/api/2025-10/graphql.json`, {
     method: "POST", headers: { "content-type": "application/json", "X-Shopify-Access-Token": await shopToken() },
     body: JSON.stringify({ query, variables }),
   }).then((x) => x.json());
+  // Tilgangen kan ha blitt utvidet etter at nøkkelen ble lagret. Hent ny nøkkel og prøv én gang til.
+  if (r.errors && igjen && /ACCESS_DENIED|Invalid API key/i.test(JSON.stringify(r.errors))) { await setKv("ks_shop", ""); return shopify(query, variables, false); }
   if (r.errors) throw new Error("Shopify: " + JSON.stringify(r.errors).slice(0, 200));
   return r.data;
 }
@@ -253,7 +255,7 @@ async function behandle(t: { id: string; historyId: string }, saker: Record<stri
     if (sak.status === "ferdig") return;
   }
   if (nyKundemelding && sisteErKunde) {
-    if (!sak.ordre) { try { sak.ordre = await ordreFor(epost, meldinger.map((x) => x.tekst).join(" ") + " " + sak.emne); } catch (e) { sak.ordre = { feil: String((e as Error).message) }; } }
+    if (!sak.ordre || (sak.ordre as any).feil) { try { sak.ordre = await ordreFor(epost, meldinger.map((x) => x.tekst).join(" ") + " " + sak.emne); } catch (e) { sak.ordre = { feil: String((e as Error).message) }; } }
     if (ctx.vurdert < ctx.maks) {
       ctx.vurdert++;
       const v: any = await vurder(sak);
@@ -264,7 +266,15 @@ async function behandle(t: { id: string; historyId: string }, saker: Record<stri
     }
   }
 }
+// Mail fra kontaktskjemaet i nettbutikken kommer fra «CNB (Shopify)». Hent kundens navn fra «Name:» i teksten.
+function kontaktskjemaNavn(sak: Sak) {
+  const t = sak.meldinger.find((x) => x.fra === "kunde")?.tekst || "";
+  if (!/contact form|kontaktskjema/i.test(t) && !/shopify/i.test(sak.kunde)) return;
+  const m = t.match(/(?:^|\n)\s*(?:Name|Navn):?\s*\n?\s*([^\n]{2,60})/i);
+  if (m && !/^(Email|E-post|Phone|Telefon):?$/i.test(m[1].trim())) sak.kunde = m[1].trim();
+}
 async function lagre(saker: Record<string, Sak>) {
+  Object.values(saker).forEach(kontaktskjemaNavn);
   const alle = Object.values(saker).sort((a, b) => b.oppdatert - a.oppdatert).slice(0, 3000);
   await setKv("ks_saker", JSON.stringify(Object.fromEntries(alle.map((s) => [s.id, s]))));
   return alle;
@@ -297,7 +307,7 @@ async function importer(start: boolean) {
   const ny = { side: list.nextPageToken || "", antall: st.antall + (list.threads || []).length, ferdig: !list.nextPageToken, anslag: list.resultSizeEstimate };
   await setKv("ks_import", JSON.stringify(ny));
   const alle = await lagre(saker);
-  return { ...ny, saker: ny.ferdig ? alle : undefined };
+  return { ...ny, saker: alle };
 }
 
 // ---------- sending ----------

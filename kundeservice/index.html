@@ -334,12 +334,18 @@ async function hent(stille){
 async function importer(forst){
   if(henter) return; henter=true; importInfo={antall:0}; render();
   try{
-    let r=await api({hva:"importer",start:forst});
-    while(!r.ferdig){ importInfo=r; renderSync(); r=await api({hva:"importer"}); }
+    // Én runde kan feile, oftest fordi Gmail bare tåler et visst antall oppslag i minuttet. Vent litt og prøv samme runde igjen.
+    const runde=async start=>{ for(let f=0;;f++){ try{ return await api({hva:"importer",start}); }catch(e){ if(f>=4||/Logg inn/.test(e.message)) throw e; toast("Gmail trenger en liten pause, prøver igjen …"); await new Promise(o=>setTimeout(o,20000*(f+1))); } } };
+    let r=await runde(forst);
+    while(!r.ferdig){ importInfo=r; if(r.saker){ setSaker(r.saker); if(!openId) render(); } renderSync(); r=await runde(false); }
     importInfo=null; STATUS.importert=true; setSaker(r.saker||SAKER); STATUS.sist=Date.now(); toast(`Ferdig: ${r.antall} mailtråder gått gjennom`);
   }catch(e){ toast("Importen stoppet: "+e.message+". Trykk «Hent alle gamle saker» for å fortsette."); importInfo=null; }
   henter=false; render();
 }
+
+// Hvis Shopify svarte med feil da saken ble hentet (f.eks. før nøkkelen var på plass), prøv igjen når saken åpnes.
+async function sjekkOrdre(id){ const c=SAKER.find(x=>x.id===id); if(!c||!c.ordre||!c.ordre.feil) return;
+  try{ const r=await api({hva:"ordre",id}); upsert(r.sak); if(openId===id) renderCase(); }catch(e){} }
 
 // ---------- ramme ----------
 function render(){
@@ -362,7 +368,7 @@ function render(){
 }
 function renderSync(){
   const el=$("#sync"); if(!el) return;
-  if(importInfo) el.innerHTML=`<span class="syncinfo">Henter gamle saker … ${importInfo.antall||0}${importInfo.anslag?" av ca. "+importInfo.anslag:""}</span>`;
+  if(importInfo) el.innerHTML=`<span class="syncinfo">Henter gamle saker … ${importInfo.antall||0}${importInfo.anslag>importInfo.antall?" av ca. "+importInfo.anslag:""}</span>`;
   else if(henter) el.innerHTML=`<span class="syncinfo">Henter mail …</span>`;
   else el.innerHTML=STATUS&&STATUS.gmail?`<button class="link" id="hentBtn">Hent mail${STATUS.sist?" · sist "+ago(STATUS.sist)+" siden":""}</button>`:"";
   const b=$("#hentBtn"); if(b) b.onclick=()=>hent();
@@ -423,7 +429,7 @@ function renderBoard(){
   if($("#lateBtn")) $("#lateBtn").onclick=()=>{filter=filter==="sen"?"alle":"sen";renderBoard();};
   if($("#flere")) $("#flere").onclick=()=>{visFerdig+=50;renderBoard();};
   document.querySelectorAll(".card").forEach(el=>{
-    el.onclick=()=>{openId=el.dataset.id;renderCase();};
+    el.onclick=()=>{openId=el.dataset.id;renderCase(); sjekkOrdre(openId);};
     el.ondragstart=e=>{e.dataTransfer.setData("text/plain",el.dataset.id);};
   });
   document.querySelectorAll(".col").forEach(col=>{
