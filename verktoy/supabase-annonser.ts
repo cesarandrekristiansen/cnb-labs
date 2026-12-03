@@ -105,7 +105,7 @@ async function meta(path: string, params: Record<string, string> = {}, post?: Re
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   const r = await fetch(u, { method: post ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, ...(post ? { "content-type": "application/x-www-form-urlencoded" } : {}) }, body: post ? new URLSearchParams(post) : undefined });
   const j = await r.json();
-  if (j.error) throw new Error(`Meta: ${j.error.message}`);
+  if (j.error) throw new Error(`Meta: ${j.error.error_user_title ? j.error.error_user_title + ": " : ""}${j.error.error_user_msg || j.error.message}${j.error.error_subcode ? " (" + j.error.error_subcode + ")" : ""}`);
   return j;
 }
 const metaKjop = (arr: any[] | undefined) => { const a = (arr || []).find((x: any) => /^(purchase|offsite_conversion\.fb_pixel_purchase|omni_purchase)$/.test(x.action_type)); return a ? Number(a.value) : 0; };
@@ -184,7 +184,24 @@ const metaDom = (r: any) => {
   return { status: "usikker", tekst: t };
 };
 // Ingen Advantage+ kreative tillegg (Meta skal ikke endre videoene eller tekstene våre).
-const META_UTEN_AUTO = JSON.stringify({ creative_features_spec: { standard_enhancements: { enroll_status: "OPT_OUT" } } });
+// Meta har endret dette flere ganger, så vi prøver samlet «standard_enhancements» først og så hver funksjon for seg.
+const UT = { enroll_status: "OPT_OUT" };
+const META_UTEN_AUTO_VALG = [
+  JSON.stringify({ creative_features_spec: { standard_enhancements: UT } }),
+  JSON.stringify({ creative_features_spec: { image_touchups: UT, text_optimizations: UT, inline_comment: UT, video_auto_crop: UT, image_template: UT, enhance_cta: UT, image_brightness_and_contrast: UT } }),
+  JSON.stringify({ creative_features_spec: { image_touchups: UT, text_optimizations: UT, inline_comment: UT, video_auto_crop: UT } }),
+];
+// Lager kreativen med første variant Meta godtar, og husker hvilken som virket.
+async function metaKreativ(felter: Record<string, string>, V: Record<string, string>) {
+  const husket = Number((await getKv("meta_uten_auto")) || 0);
+  const rekke = [husket, ...[0, 1, 2].filter((i) => i !== husket)];
+  let sist: unknown = null;
+  for (const i of rekke) {
+    try { const r = await meta(`/${META_KONTO}/adcreatives`, {}, { ...felter, degrees_of_freedom_spec: META_UTEN_AUTO_VALG[i], ...V }); if (i !== husket) await setKv("meta_uten_auto", String(i)); return r; }
+    catch (e) { sist = e; if (!/degrees_of_freedom|creative_features|enhancement|Invalid parameter/i.test(String((e as Error).message))) throw e; }
+  }
+  throw sist;
+}
 
 async function malAnnonse(gid: string) {
   const d = await tt("/smart_plus/ad/get/", { advertiser_id: ADV, page_size: 20, filtering: { adgroup_ids: [gid] } });
@@ -823,24 +840,24 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const mal = await metaMal();
       const V = test ? { execution_options: '["validate_only"]' } : {};
       const steg: any[] = [];
+      // I test: fang feil per steg, så vi ser nøyaktig hva Meta ikke godtar.
+      const prov = async (navn: string, f: () => Promise<any>) => { if (!test) return await f(); try { const r = await f(); steg.push({ steg: navn, ok: true }); return r; } catch (e) { steg.push({ steg: navn, ok: false, feil: String((e as Error).message || e) }); return {}; } };
       // Kampanje: salg, budsjett per gruppe (ABO), ingen spesielle kategorier.
       let kid = test ? null : await getKv("meta_test_kampanje");
       if (kid) { const f = await meta(`/${kid}`, { fields: "id,effective_status" }).catch(() => null); if (!f || /DELETED|ARCHIVED/.test(f.effective_status || "")) kid = null; }
       const kamp = { name: "CNB Meta Test (app)", objective: "OUTCOME_SALES", status: "ACTIVE", special_ad_categories: "[]", is_adset_budget_sharing_enabled: "false" };
       if (!kid) {
-        const r = await meta(`/${META_KONTO}/campaigns`, {}, { ...kamp, ...V });
-        steg.push({ steg: "kampanje", ok: true });
+        const r = await prov("kampanje", async () => { try { return await meta(`/${META_KONTO}/campaigns`, {}, { ...kamp, ...V }); } catch (e) { if (!/budget_sharing|Invalid parameter/i.test(String((e as Error).message))) throw e; const { is_adset_budget_sharing_enabled: _x, ...uten } = kamp; return await meta(`/${META_KONTO}/campaigns`, {}, { ...uten, ...V }); } });
         if (!test) { kid = String(r.id); await setKv("meta_test_kampanje", kid); }
       }
       // I test bruker vi en kampanje som finnes, bare for å la Meta sjekke gruppene og annonsene.
-      if (test) kid = (await meta(`/${META_KONTO}/campaigns`, { fields: "id,objective", limit: "50" })).data?.find((c: any) => c.objective === "OUTCOME_SALES")?.id || null;
+      if (test) { const cs = (await meta(`/${META_KONTO}/campaigns`, { fields: "id,name,objective,daily_budget,lifetime_budget", limit: "100" })).data || []; const c0 = cs.find((c: any) => c.objective === "OUTCOME_SALES" && !c.daily_budget && !c.lifetime_budget); kid = c0?.id || null; steg.push({ steg: "testkampanje for gruppene", ok: !!kid, feil: kid ? undefined : "Fant ingen salgskampanje med budsjett per gruppe å teste mot", navn: c0?.name }); }
       const dato = new Date().toISOString().slice(0, 10);
       const laget: any[] = [];
       let tl = 0;
       for (const c of plan.celler) {
         const gruppe = { name: `${dato} · ${c.navn}`, campaign_id: String(kid), daily_budget: String(Math.round(c.budsjett * 100)), billing_event: "IMPRESSIONS", optimization_goal: "OFFSITE_CONVERSIONS", bid_strategy: "LOWEST_COST_WITHOUT_CAP", promoted_object: JSON.stringify({ pixel_id: mal.pixel_id, custom_event_type: "PURCHASE" }), targeting: JSON.stringify(metaTargeting(c)), status: "ACTIVE" };
-        const g = await meta(`/${META_KONTO}/adsets`, {}, { ...gruppe, ...V });
-        steg.push({ steg: `gruppe ${c.navn}`, ok: true });
+        const g = await prov(`gruppe ${c.navn}`, () => meta(`/${META_KONTO}/adsets`, {}, { ...gruppe, ...V }));
         const gid = test ? null : String(g.id);
         const tekster = (plan.tekster_land && plan.tekster_land[c.land]) || plan.tekster || [];
         const lenke = (plan.lenker && plan.lenker[c.land]) || landLenke(mal.lenke, c.land);
@@ -856,8 +873,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
             if (!vid) { steg.push({ steg: "annonse", ok: false, feil: "Ingen video i Meta-kontoen å teste med" }); continue; }
             story.video_data.video_id = vid.id; story.video_data.image_url = vid.picture;
           }
-          const kr = await meta(`/${META_KONTO}/adcreatives`, {}, { name: `${dato} · ${String(v.navn).slice(0, 60)}`, object_story_spec: JSON.stringify(story), degrees_of_freedom_spec: META_UTEN_AUTO, ...V });
-          steg.push({ steg: `annonse ${String(v.navn).slice(0, 40)}`, ok: true });
+          const kr = await prov(`annonse ${String(v.navn).slice(0, 40)}`, () => metaKreativ({ name: `${dato} · ${String(v.navn).slice(0, 60)}`, object_story_spec: JSON.stringify(story) }, V));
           if (test) continue;
           const ad = await meta(`/${META_KONTO}/ads`, {}, { name: `${dato} · ${c.navn} · ${String(v.navn).slice(0, 60)}`, adset_id: gid!, creative: JSON.stringify({ creative_id: kr.id }), status: "ACTIVE" });
           annonser.push(String(ad.id));
