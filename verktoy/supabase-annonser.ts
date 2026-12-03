@@ -898,7 +898,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const test = hva === "meta_test_oppsett";
       const plan = JSON.parse((await getKv("meta_plan")) || "null") || (test ? { celler: [META_POOL[0]].map((c) => ({ ...c, budsjett: MIN_KR_GRUPPE })), videoer: [], tekster: ["test"], status: "venter" } : null);
       if (!plan || plan.status !== "venter") return json({ feil: "Ingen Meta-plan venter." }, 400);
-      if (!test) { brukBudsjett(plan, b.budsjett); if (!plan.celler.length) return json({ feil: "Alle annonsene er tatt ut av planen." }, 400); }
+      if (!test && !plan.fremdrift) { brukBudsjett(plan, b.budsjett); if (!plan.celler.length) return json({ feil: "Alle annonsene er tatt ut av planen." }, 400); }
       const stopp = await ikkeISalg();
       plan.videoer = (plan.videoer || []).filter((v: any) => !erVariant(v.navn) && !viserIkkeISalg(v.navn, stopp));
       if (!plan.videoer.length && !test) return json({ feil: "Planen har ingen videoer (varianter og varer som ikke er i salg er tatt ut)." }, 400);
@@ -917,19 +917,33 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       }
       // I test bruker vi en kampanje som finnes, bare for å la Meta sjekke gruppene og annonsene.
       if (test) { const cs = (await meta(`/${META_KONTO}/campaigns`, { fields: "id,name,objective,daily_budget,lifetime_budget", limit: "100" })).data || []; const c0 = cs.find((c: any) => c.objective === "OUTCOME_SALES" && !c.daily_budget && !c.lifetime_budget); kid = c0?.id || null; steg.push({ steg: "testkampanje for gruppene", ok: !!kid, feil: kid ? undefined : "Fant ingen salgskampanje med budsjett per gruppe å teste mot", navn: c0?.name }); }
-      const dato = new Date().toISOString().slice(0, 10);
+      // Kan fortsette der den stoppet: Supabase stopper et kall etter ca. 150 sek, så vi lagrer fremdrift etter hver annonse
+      // og gjenbruker grupper og annonser som allerede finnes (samme navn, laget siste 6 timer). Appen kaller igjen til alt er ferdig.
+      const t0 = Date.now();
+      const dato = plan.fremdrift?.dato || new Date().toISOString().slice(0, 10);
+      if (!test) plan.fremdrift ||= { dato, celler: {} };
+      const finnes: Record<string, any> = {};
+      if (!test) for (const a of ((await meta(`/${kid}/adsets`, { fields: "id,name,created_time", limit: "200" })).data || [])) {
+        if (Date.now() - Date.parse(a.created_time) < 6 * 3600e3) finnes[String(a.name).split(" · ").slice(1).join(" · ")] = a;
+      }
       const laget: any[] = [];
-      let tl = 0;
+      let tl = 0, fortsett = false;
       for (const c of plan.celler) {
+        if (fortsett) break;
+        const fr = test ? null : (plan.fremdrift.celler[c.navn] ||= { adset_id: finnes[c.navn]?.id || null, annonser: {} });
         const gruppe = { name: `${dato} · ${c.navn}`, campaign_id: String(kid), daily_budget: String(Math.round(c.budsjett * 100)), billing_event: "IMPRESSIONS", optimization_goal: "OFFSITE_CONVERSIONS", bid_strategy: "LOWEST_COST_WITHOUT_CAP", promoted_object: JSON.stringify({ pixel_id: mal.pixel_id, custom_event_type: "PURCHASE" }), targeting: JSON.stringify(metaTargeting(c)), status: "ACTIVE" };
-        const g = await prov(`gruppe ${c.navn}`, () => meta(`/${META_KONTO}/adsets`, {}, { ...gruppe, ...V }));
-        const gid = test ? null : String(g.id);
+        if (fr && !fr.adset_id) { const g = await meta(`/${META_KONTO}/adsets`, {}, gruppe); fr.adset_id = String(g.id); await setKv("meta_plan", JSON.stringify(plan)); }
+        if (test) await prov(`gruppe ${c.navn}`, () => meta(`/${META_KONTO}/adsets`, {}, { ...gruppe, ...V }));
+        const gid = test ? null : String(fr.adset_id);
+        if (fr && !Object.keys(fr.annonser).length) for (const a of ((await meta(`/${gid}/ads`, { fields: "id,name", limit: "100" })).data || [])) { const pre = `${dato} · ${c.navn} · `; if (String(a.name).startsWith(pre)) fr.annonser[String(a.name).slice(pre.length)] = a.id; }
         const tekster = (plan.tekster_land && plan.tekster_land[c.land]) || plan.tekster || [];
         const lenke = (plan.lenker && plan.lenker[c.land]) || landLenke(mal.lenke, c.land);
         const videoer = test ? [{ video_id: null, bilde: null, navn: "test" }] : plan.videoer;
-        const annonser: string[] = [];
         for (const v of videoer) {
           const tekst = String(tekster.length ? tekster[tl++ % tekster.length] : "").slice(0, 300);
+          const vNavn = String(v.navn).slice(0, 60);
+          if (fr && fr.annonser[vNavn]) continue; // finnes allerede
+          if (!test && Date.now() - t0 > 100e3) { fortsett = true; break; }
           const story: any = { page_id: mal.page_id, video_data: { video_id: v.video_id, image_url: v.bilde, message: tekst, call_to_action: { type: "SHOP_NOW", value: { link: lenke } } } };
           if (mal.instagram_user_id) story.instagram_user_id = mal.instagram_user_id;
           if (test) {
@@ -940,11 +954,12 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
           }
           const kr = await prov(`annonse ${String(v.navn).slice(0, 40)}`, () => metaKreativ({ name: `${dato} · ${String(v.navn).slice(0, 60)}`, object_story_spec: JSON.stringify(story) }, V));
           if (test) continue;
-          const ad = await meta(`/${META_KONTO}/ads`, {}, { name: `${dato} · ${c.navn} · ${String(v.navn).slice(0, 60)}`, adset_id: gid!, creative: JSON.stringify({ creative_id: kr.id }), status: "ACTIVE" });
-          annonser.push(String(ad.id));
+          const ad = await meta(`/${META_KONTO}/ads`, {}, { name: `${dato} · ${c.navn} · ${vNavn}`, adset_id: gid!, creative: JSON.stringify({ creative_id: kr.id }), status: "ACTIVE" });
+          fr!.annonser[vNavn] = String(ad.id); await setKv("meta_plan", JSON.stringify(plan));
         }
-        if (!test) laget.push({ celle: c.navn, adset_id: gid, annonser });
+        if (fr && !fortsett) laget.push({ celle: c.navn, adset_id: gid, annonser: Object.values(fr.annonser) });
       }
+      if (fortsett) { await setKv("meta_plan", JSON.stringify(plan)); return json({ ok: true, fortsett: true, ferdige: Object.values(plan.fremdrift.celler).reduce((a: number, f: any) => a + Object.keys(f.annonser).length, 0), totalt: plan.celler.length * plan.videoer.length }); }
       if (test) return json({ ok: true, test: true, steg, mal });
       // Gamle Meta-testgrupper som ikke er vinnere, settes på pause (nye videoer tar over).
       const holdes = new Set((plan.behold || []).map((g: any) => String(g.id)));
