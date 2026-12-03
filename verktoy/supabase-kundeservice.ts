@@ -40,7 +40,7 @@ type Melding = { id: string; fra: "kunde" | "oss"; navn: string; tid: number; te
 type Sak = {
   id: string; kunde: string; epost: string; emne: string; type: string; status: "ny" | "pågår" | "ferdig";
   meldinger: Melding[]; notater: string[]; utkast: string; mal: string; aarsak: string | null;
-  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean;
+  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean; skjult?: boolean;
 };
 const TYPER = ["retur", "bytte", "pakke", "skadet", "rabatt", "bestilling", "foer_kjop", "annet"];
 
@@ -254,6 +254,8 @@ async function behandle(t: { id: string; historyId: string }, saker: Record<stri
     if (sisteErKunde && !r.trenger_svar) { sak.status = "ferdig"; sak.ikkeSvar = true; }
     if (sak.status === "ferdig") return;
   }
+  // Kunden har skrevet igjen i en sak Linn har fjernet: vis den igjen.
+  if (gammel?.skjult && nyKundemelding && sisteErKunde) { sak.skjult = false; sak.notater.push("Vist igjen: kunden skrev på nytt"); }
   if (nyKundemelding && sisteErKunde) {
     if (!sak.ordre || (sak.ordre as any).feil) { try { sak.ordre = await ordreFor(epost, meldinger.map((x) => x.tekst).join(" ") + " " + sak.emne); } catch (e) { sak.ordre = { feil: String((e as Error).message) }; } }
     if (ctx.vurdert < ctx.maks) {
@@ -391,6 +393,9 @@ Deno.serve(async (req) => {
       if (typeof b.mal === "string") sak.mal = b.mal;
       if (b.notat) sak.notater.push(String(b.notat).slice(0, 2000));
       if (b.type && TYPER.includes(b.type)) sak.type = b.type;
+      // «Fjern fra siden»: skjules på siden, men mailen blir liggende i Gmail.
+      if (b.skjul === true) { sak.skjult = true; sak.status = "ferdig"; sak.ikkeSvar = true; sak.utkast = ""; }
+      if (b.skjul === false) sak.skjult = false;
     } else if (hva === "send") {
       const tekst = String(b.tekst || "").trim();
       if (!tekst) return json({ feil: "Svaret er tomt" }, 400);
