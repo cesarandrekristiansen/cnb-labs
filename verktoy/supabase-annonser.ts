@@ -111,6 +111,16 @@ const utenAutoInnhold = (o: Record<string, unknown>) => {
   return o;
 };
 
+// Varianter TikTok lager selv (musikkbytte, AI-video, bildekaruseller, påklistret POV/sticker/CTA, oversetting).
+// Des. 2026: CNB Test brukte 2 271 kr nesten bare på slike, 0 kjøp. De skal aldri brukes eller få penger.
+const VARIANT = /(music_refresh|ai generated|aigc|auto carousel|carousel generation|-add_(pov|sticker|cta)|translat|dubb?ing|_dub_)/i;
+const erVariant = (navn: unknown) => VARIANT.test(String(navn || ""));
+// Varer som ikke er i salg ennå. Videoer av dem brukes ikke i annonser (peacoat: ca. 991 kr brukt før lansering).
+async function ikkeISalg(): Promise<string[]> { return JSON.parse((await getKv("ikke_i_salg")) || '["peacoat"]'); }
+const viserIkkeISalg = (navn: unknown, liste: string[]) => liste.some((v) => String(navn || "").toLowerCase().includes(v.toLowerCase()));
+// Testplaner: få grupper med nok penger hver, så TikTok får data nok til å lære.
+const MAKS_GRUPPER = 3, MIN_KR_GRUPPE = 500;
+
 // Lenke per land: alltid cesarnoirblix.com, med riktig språk og valuta for landet.
 const SPRAK_URL: Record<string, string> = { NO: "", SE: "/sv", DK: "/da", FI: "/fi", DE: "/de", AT: "/de", CH: "/de", NL: "/nl", BE: "/nl", FR: "/fr", GB: "/en", IE: "/en", US: "/en-us" };
 function landLenke(base: string, land: string) {
@@ -146,6 +156,9 @@ const LAERDOMMER = [
   { dato: "2026-12-01", plattform: "tiktok", feil: "Nye testgrupper med målpris 200–290 kr brukte 0 kr.", regel: "Nye grupper bruker «Maximum results» uten målpris (utenMalpris)." },
   { dato: "2026-12-01", plattform: "tiktok", feil: "TikTok la på AI-innhold (oversett/dub, musikk-refresh, karuseller) av seg selv.", regel: "Alt automatisk/AI-innhold er av på alle nye annonser (utenAutoInnhold)." },
   { dato: "2026-12-02", plattform: "tiktok", feil: "Nødbremsen stoppet alle kampanjer på dag 1 av en ny test (ca. 250 kr per gruppe, fortsatt i læring).", regel: "Nødbremsen teller ikke tap fra grupper under 3 dager gamle som har brukt under 450 kr. De vurderes av regelen «450 kr uten kjøp» i stedet." },
+  { dato: "2026-12-03", plattform: "tiktok", feil: "Testen 1.–2. des brukte ca. 2 270 kr nesten bare på varianter TikTok laget selv (musikkbytte, AI-video, karuseller, POV/sticker), 0 kjøp. Kopierte grupper tok med variantene.", regel: "Bare våre egne videoer brukes. Varianter avvises når planen lages, når den godkjennes, og sjekkes i TikTok etter publisering. Grupper der varianter bruker 200 kr uten kjøp skrus av." },
+  { dato: "2026-12-03", plattform: "tiktok", feil: "Ca. 991 kr ble brukt på peacoat-videoer før peacoaten var i salg.", regel: "Videoer av varer som ikke er i salg brukes ikke (liste: ikke_i_salg, nå peacoat)." },
+  { dato: "2026-12-03", plattform: "tiktok", feil: "8 grupper à 250–300 kr/dag ga hver gruppe for lite data. CPM ca. 14 kr og nesten ingen kjøp.", regel: "Testplaner har maks 3 grupper og minst 500 kr/dag per gruppe." },
   { dato: "2026-12-02", plattform: "alle", feil: "Fare for å blande TikTok- og Meta-tall.", regel: "TikTok-tall styrer bare TikTok, Meta-tall styrer bare Meta: egne vinnere, målgrupper og null-grense (TikTok ca. 3,2, Meta ca. 4,9)." },
 ];
 async function laerdommer(plattform?: string) {
@@ -208,6 +221,25 @@ async function autopilot(av: string) {
     else if (c.brukt >= 1500 && c.roas < c.be) hvorfor = `ROAS ${c.roas} siste 7 dager er under null-grensen ${c.be} etter ${Math.round(c.brukt)} kr`;
     if (hvorfor) { await settStatus([c.id], "DISABLE"); await logg("Skrudd av", { id: c.id, navn: c.navn, hvorfor, av }); ut.push(`Skrudd av: ${c.navn}`); }
   }
+  // TikTok-varianter som bruker penger: skru av gruppa hvis variantene har brukt 200 kr i dag uten kjøp.
+  try {
+    const stopp = await ikkeISalg();
+    const vr = await tt("/report/integrated/get/", { advertiser_id: ADV, report_type: "BASIC", data_level: "AUCTION_AD", dimensions: ["ad_id"], metrics: ["ad_name", "adgroup_id", "adgroup_name", "spend", "complete_payment"], start_date: dag(0), end_date: dag(0), page_size: 1000 });
+    const pr: Record<string, { navn: string; brukt: number; kjop: number }> = {};
+    for (const x of vr.list || []) {
+      if (!erVariant(x.metrics.ad_name) && !viserIkkeISalg(x.metrics.ad_name, stopp)) continue;
+      const o = pr[x.metrics.adgroup_id] ||= { navn: x.metrics.adgroup_name, brukt: 0, kjop: 0 };
+      o.brukt += Number(x.metrics.spend || 0); o.kjop += Number(x.metrics.complete_payment || 0);
+    }
+    const aktiveG = new Set((await spGet("/smart_plus/adgroup/get/")).filter((g: any) => g.operation_status === "ENABLE").map((g: any) => String(g.adgroup_id)));
+    for (const [gid, o] of Object.entries(pr)) {
+      if (o.brukt >= 200 && !o.kjop && aktiveG.has(String(gid))) {
+        await tt("/smart_plus/adgroup/status/update/", null, { advertiser_id: ADV, adgroup_ids: [gid], operation_status: "DISABLE" });
+        await logg("Skrudd av: TikTok-varianter", { id: gid, navn: o.navn, hvorfor: `${Math.round(o.brukt)} kr i dag på videoer TikTok har laget selv eller varer som ikke er i salg, uten kjøp`, av });
+        ut.push(`Skrudd av (TikTok-varianter): ${o.navn}`);
+      }
+    }
+  } catch (e) { await logg("Variant-sjekk feilet", { feil: String((e as Error).message || e).slice(0, 200) }); }
   // Én gang per dag: lagre gårsdagens (og siste 7 dagers) resultater per annonse i databasen, så ingenting glemmes.
   const idag = dag(0);
   if ((await getKv("snap_dag")) !== idag) { try { const n = await snapshot(dag(7), dag(1)); await setKv("snap_dag", idag); ut.push(`Lagret ${n} resultat-rader`); } catch (e) { await logg("Lagring av resultater feilet", { feil: String((e as Error).message || e) }); } }
@@ -582,8 +614,8 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const nyeFaste = vurdert.filter((c) => c.status === "ny" && c.fast);
       const nyeIdeer = vurdert.filter((c) => c.status === "ny" && !c.fast);
       // 2) Velg grupper: vinnere + usikre + faste som ikke er testet, så fyll opp med 1–2 nye ideer. Maks 7.
-      // Antall annonser (grupper) velger du i appen (1–7). Minst én ny idé testes når det er 4 eller flere.
-      const N = Math.max(1, Math.min(7, Number(b.antall) || 7));
+      // Antall annonser (grupper) velger du i appen (1–3, minst 500 kr/dag hver, se LAERDOMMER 2026-12-03).
+      const N = Math.max(1, Math.min(MAKS_GRUPPER, Number(b.antall) || MAKS_GRUPPER, Math.max(1, Math.floor(uke / 7 / MIN_KR_GRUPPE))));
       const nyeValgt = N >= 4 ? nyeIdeer.slice(0, N >= 6 ? 2 : 1) : [];
       const resten = [...vinnere, ...usikre, ...nyeFaste, ...nyeIdeer.slice(nyeValgt.length)];
       const valgt = [...resten.slice(0, N - nyeValgt.length), ...nyeValgt];
@@ -599,7 +631,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const vekt = (c: any) => c.status === "vinner" ? (c.sterk ? 3 : 2) : 1;
       const sum = valgt.reduce((a, c) => a + vekt(c), 0) || 1;
       const celler = valgt.map((c) => {
-        const budsjett = Math.max(100, Math.floor((dagKr * vekt(c)) / sum / 10) * 10);
+        const budsjett = Math.max(MIN_KR_GRUPPE, Math.floor((dagKr * vekt(c)) / sum / 10) * 10);
         const merke = c.status === "vinner" ? "Vinner, får mer penger. " : c.status === "ny" && !c.fast ? "" : c.status === "usikker" ? "Usikker, testes igjen. " : "";
         return { navn: c.navn, land: c.land, alder: c.alder, kjonn: c.kjonn, modus: c.modus, status: c.status, budsjett, lokasjon: LAND[c.land].id, hvorfor: `${merke}${c.tekst} ${c.hvorfor}`.trim() };
       });
@@ -608,7 +640,9 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const landene = [...new Set(celler.map((c) => c.land))];
       const tekster_land: Record<string, string[]> = {}; const lenker: Record<string, string> = {};
       for (const l of landene) { lenker[l] = landLenke(malLenke, l); if (l !== "NO") tekster_land[l] = await tekstTilLand(b.tekster || [], l); }
-      const plan = { laget: new Date().toISOString(), tekster_land, lenker, videoer: b.videoer || [], tekst: b.tekst || "", tekster: b.tekster || [], tanker: b.tanker || "", lenke: b.lenke || "", celler, per_dag: celler.reduce((a, c) => a + c.budsjett, 0), uke,
+      const stopp = await ikkeISalg();
+      const vekk = (b.videoer || []).filter((v: any) => erVariant(v.navn) || viserIkkeISalg(v.navn, stopp));
+      const plan = { laget: new Date().toISOString(), tekster_land, lenker, videoer: (b.videoer || []).filter((v: any) => !vekk.includes(v)), fjernet_videoer: vekk.map((v: any) => ({ navn: v.navn, hvorfor: erVariant(v.navn) ? "Laget av TikTok, ikke en av våre videoer" : "Varen er ikke i salg ennå" })), tekst: b.tekst || "", tekster: b.tekster || [], tanker: b.tanker || "", lenke: b.lenke || "", celler, per_dag: celler.reduce((a, c) => a + c.budsjett, 0), uke,
         tatt_ut: tattUt.map((c) => ({ navn: c.navn, hvorfor: c.tekst })), behold, skaler, status: "venter" };
       await setKv("plan", JSON.stringify(plan));
       return json({ plan });
@@ -618,7 +652,9 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
     if (hva === "godkjenn_plan") {
       const plan = JSON.parse((await getKv("plan")) || "null");
       if (!plan || plan.status !== "venter") return json({ feil: "Ingen plan venter." }, 400);
-      if (!plan.videoer.length) return json({ feil: "Planen har ingen videoer." }, 400);
+      const stopp = await ikkeISalg();
+      plan.videoer = (plan.videoer || []).filter((v: any) => !erVariant(v.navn) && !viserIkkeISalg(v.navn, stopp));
+      if (!plan.videoer.length) return json({ feil: "Planen har ingen videoer (TikTok-varianter og varer som ikke er i salg er tatt ut)." }, 400);
       const rid = () => String(Date.now()) + String(Math.floor(Math.random() * 1e5)).padStart(5, "0");
       // Mal: den beste annonsegruppen/annonsen som kjører nå (samme piksel, katalog, identitet og tekst).
       const malGid = String(b.mal || "1883089971056977");
@@ -666,7 +702,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
             for (const [k, v] of Object.entries(og)) if (!skip.has(k) && v !== null && v !== "") kb[k] = v; utenMalpris(kb); utenAutoInnhold(kb);
             const ng = await tt("/smart_plus/adgroup/create/", null, rens({ ...kb, advertiser_id: ADV, request_id: rid(), campaign_id: sid, adgroup_name: `${dato} · ${s.navn}`, operation_status: "ENABLE", budget_mode: "BUDGET_MODE_DYNAMIC_DAILY_BUDGET", budget: s.nytt, schedule_type: "SCHEDULE_FROM_NOW", schedule_start_time: new Date(Date.now() + 5 * 60e3).toISOString().slice(0, 19).replace("T", " "), targeting_spec: og.targeting_spec }));
             const ngid = String(ng.adgroup_id);
-            const cl = (oa.creative_list || []).map((x: any) => ({ creative_info: Object.fromEntries(Object.entries(x.creative_info || {}).filter(([k]) => !/^(ad_material_id|material_id|creative_id)$/.test(k))) }));
+            const cl = (oa.creative_list || []).filter((x: any) => !erVariant(x.creative_info?.material_name) && !viserIkkeISalg(x.creative_info?.material_name, stopp)).map((x: any) => ({ creative_info: Object.fromEntries(Object.entries(x.creative_info || {}).filter(([k]) => !/^(ad_material_id|material_id|creative_id)$/.test(k))) }));
             await tt("/smart_plus/ad/create/", null, rens({ advertiser_id: ADV, adgroup_id: ngid, operation_status: "ENABLE", ad_name: `${dato} · ${s.navn} (skalering)`, creative_list: cl, ad_text_list: oa.ad_text_list, landing_page_url_list: oa.landing_page_url_list, ad_configuration: utenAutoInnhold({ ...(oa.ad_configuration || {}) }) }));
             skalert.push({ navn: s.navn, fra: String(s.id), til: ngid, budsjett: s.nytt });
           } catch (e) { await logg("Skalering feilet", { navn: s.navn, feil: String((e as Error).message || e).slice(0, 200) }); }
@@ -679,11 +715,24 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const nye = new Set(laget.map((x) => x.adgroup_id));
       const gamle = (await spGet("/smart_plus/adgroup/get/")).filter((g: any) => g.campaign_id === kid && g.operation_status === "ENABLE" && !nye.has(String(g.adgroup_id)) && !holdes.has(String(g.adgroup_id))).map((g: any) => String(g.adgroup_id));
       if (gamle.length) { await tt("/smart_plus/adgroup/status/update/", null, { advertiser_id: ADV, adgroup_ids: gamle, operation_status: "DISABLE" }); await logg("Gamle testgrupper skrudd av", { antall: gamle.length, av: "ny testplan godkjent" }); }
+      // Sjekk i TikTok etter publisering at bare våre egne videoer ligger i de nye annonsene.
+      const sjekk: any[] = [];
+      for (const x of laget) {
+        try {
+          const a = (await tt("/smart_plus/ad/get/", { advertiser_id: ADV, page_size: 20, filtering: { adgroup_ids: [x.adgroup_id] } })).list || [];
+          const navn = a.flatMap((ad: any) => (ad.creative_list || []).map((c: any) => c.creative_info?.material_name || ""));
+          const feil = navn.filter((n: string) => erVariant(n) || viserIkkeISalg(n, stopp));
+          sjekk.push({ celle: x.celle, videoer: navn.length, feil });
+        } catch (e) { sjekk.push({ celle: x.celle, feil: [`Fikk ikke sjekket: ${String((e as Error).message || e).slice(0, 120)}`] }); }
+      }
+      const galt = sjekk.filter((x) => x.feil.length);
+      if (galt.length) await logg("Feil videoer i nye annonser", { grupper: galt });
+      plan.sjekk = sjekk;
       plan.status = "godkjent"; plan.godkjent = new Date().toISOString(); plan.laget_i = laget; plan.kampanje = kid; plan.skalert = skalert;
       await setKv("plan", JSON.stringify(plan));
       const hist = JSON.parse((await getKv("tester")) || "[]"); hist.unshift({ dato, celler: laget, videoer: plan.videoer.map((v: any) => v.navn) }); await setKv("tester", JSON.stringify(hist.slice(0, 30)));
       await logg("Testplan godkjent", { navn: `${laget.length} tester, ${plan.videoer.length} videoer`, celler: laget.map((x) => x.celle), av: "knapp i appen" });
-      return json({ ok: true, laget });
+      return json({ ok: true, laget, sjekk });
     }
     if (hva === "tester") {
       const kid = await getKv("test_kampanje");
@@ -710,6 +759,10 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
     }
     if (hva === "kunnskap") return json({ ...(await kunnskap()), organisk: await organiskKunnskap().catch(() => null), laerdommer: await laerdommer() });
     if (hva === "laerdommer") return json({ laerdommer: await laerdommer(b.plattform ? String(b.plattform) : undefined) });
+    if (hva === "ikke_i_salg") {
+      if (Array.isArray(b.liste)) await setKv("ikke_i_salg", JSON.stringify(b.liste.map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 50)));
+      return json({ liste: await ikkeISalg() });
+    }
     if (hva === "ny_laerdom") {
       const pl = String(b.plattform || ""); if (!["tiktok", "meta", "alle"].includes(pl) || !b.feil || !b.regel) return json({ feil: "Trenger plattform (tiktok/meta/alle), feil og regel" }, 400);
       const egne = JSON.parse((await getKv("laerdommer")) || "[]"); egne.unshift({ dato: dag(0), plattform: pl, feil: String(b.feil).slice(0, 300), regel: String(b.regel).slice(0, 300) });
