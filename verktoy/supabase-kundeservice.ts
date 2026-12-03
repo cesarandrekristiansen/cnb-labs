@@ -113,11 +113,13 @@ function shopDomene() {
   const s = (Deno.env.get("SHOPIFY_SHOP") || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   return s.includes(".") ? s : s + ".myshopify.com";
 }
-async function shopify(query: string, variables: any) {
+async function shopify(query: string, variables: any, igjen = true): Promise<any> {
   const r = await fetch(`https://${shopDomene()}/admin/api/2025-10/graphql.json`, {
     method: "POST", headers: { "content-type": "application/json", "X-Shopify-Access-Token": await shopToken() },
     body: JSON.stringify({ query, variables }),
   }).then((x) => x.json());
+  // Tilgangen kan ha blitt utvidet etter at nøkkelen ble lagret. Hent ny nøkkel og prøv én gang til.
+  if (r.errors && igjen && /ACCESS_DENIED|Invalid API key/i.test(JSON.stringify(r.errors))) { await setKv("ks_shop", ""); return shopify(query, variables, false); }
   if (r.errors) throw new Error("Shopify: " + JSON.stringify(r.errors).slice(0, 200));
   return r.data;
 }
