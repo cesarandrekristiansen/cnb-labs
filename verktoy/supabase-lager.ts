@@ -94,10 +94,11 @@ async function shopToken() {
   if (!shop || !id || !sec) return null;
   const r = await fetch(`https://${shop}/admin/oauth/access_token`, {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "client_credentials", client_id: id, client_secret: sec }),
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: id.trim(), client_secret: sec.trim() }),
   });
-  const j = await r.json().catch(() => ({}));
-  if (!j.access_token) throw new Error("Shopify ga ikke nøkkel (" + r.status + ")");
+  const txt = await r.text();
+  let j: any = {}; try { j = JSON.parse(txt); } catch { /* ikke JSON */ }
+  if (!j.access_token) throw new Error("Shopify ga ikke nøkkel (" + r.status + "): " + (j.error_description || j.error || txt.replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).toString().slice(0, 400));
   tokenCache = { t: j.access_token, ut: Date.now() + Math.max(60, (Number(j.expires_in) || 3600) - 300) * 1000 };
   return j.access_token as string;
 }
