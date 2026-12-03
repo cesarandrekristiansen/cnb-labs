@@ -105,7 +105,7 @@ async function meta(path: string, params: Record<string, string> = {}, post?: Re
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
   const r = await fetch(u, { method: post ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, ...(post ? { "content-type": "application/x-www-form-urlencoded" } : {}) }, body: post ? new URLSearchParams(post) : undefined });
   const j = await r.json();
-  if (j.error) throw new Error(`Meta: ${j.error.message}`);
+  if (j.error) throw new Error(`Meta: ${j.error.error_user_title ? j.error.error_user_title + ": " : ""}${j.error.error_user_msg || j.error.message}${j.error.error_subcode ? " (" + j.error.error_subcode + ")" : ""}`);
   return j;
 }
 const metaKjop = (arr: any[] | undefined) => { const a = (arr || []).find((x: any) => /^(purchase|offsite_conversion\.fb_pixel_purchase|omni_purchase)$/.test(x.action_type)); return a ? Number(a.value) : 0; };
@@ -823,13 +823,14 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const mal = await metaMal();
       const V = test ? { execution_options: '["validate_only"]' } : {};
       const steg: any[] = [];
+      // I test: fang feil per steg, så vi ser nøyaktig hva Meta ikke godtar.
+      const prov = async (navn: string, f: () => Promise<any>) => { if (!test) return await f(); try { const r = await f(); steg.push({ steg: navn, ok: true }); return r; } catch (e) { steg.push({ steg: navn, ok: false, feil: String((e as Error).message || e) }); return {}; } };
       // Kampanje: salg, budsjett per gruppe (ABO), ingen spesielle kategorier.
       let kid = test ? null : await getKv("meta_test_kampanje");
       if (kid) { const f = await meta(`/${kid}`, { fields: "id,effective_status" }).catch(() => null); if (!f || /DELETED|ARCHIVED/.test(f.effective_status || "")) kid = null; }
       const kamp = { name: "CNB Meta Test (app)", objective: "OUTCOME_SALES", status: "ACTIVE", special_ad_categories: "[]", is_adset_budget_sharing_enabled: "false" };
       if (!kid) {
-        const r = await meta(`/${META_KONTO}/campaigns`, {}, { ...kamp, ...V });
-        steg.push({ steg: "kampanje", ok: true });
+        const r = await prov("kampanje", () => meta(`/${META_KONTO}/campaigns`, {}, { ...kamp, ...V }));
         if (!test) { kid = String(r.id); await setKv("meta_test_kampanje", kid); }
       }
       // I test bruker vi en kampanje som finnes, bare for å la Meta sjekke gruppene og annonsene.
@@ -839,8 +840,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       let tl = 0;
       for (const c of plan.celler) {
         const gruppe = { name: `${dato} · ${c.navn}`, campaign_id: String(kid), daily_budget: String(Math.round(c.budsjett * 100)), billing_event: "IMPRESSIONS", optimization_goal: "OFFSITE_CONVERSIONS", bid_strategy: "LOWEST_COST_WITHOUT_CAP", promoted_object: JSON.stringify({ pixel_id: mal.pixel_id, custom_event_type: "PURCHASE" }), targeting: JSON.stringify(metaTargeting(c)), status: "ACTIVE" };
-        const g = await meta(`/${META_KONTO}/adsets`, {}, { ...gruppe, ...V });
-        steg.push({ steg: `gruppe ${c.navn}`, ok: true });
+        const g = await prov(`gruppe ${c.navn}`, () => meta(`/${META_KONTO}/adsets`, {}, { ...gruppe, ...V }));
         const gid = test ? null : String(g.id);
         const tekster = (plan.tekster_land && plan.tekster_land[c.land]) || plan.tekster || [];
         const lenke = (plan.lenker && plan.lenker[c.land]) || landLenke(mal.lenke, c.land);
@@ -856,8 +856,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
             if (!vid) { steg.push({ steg: "annonse", ok: false, feil: "Ingen video i Meta-kontoen å teste med" }); continue; }
             story.video_data.video_id = vid.id; story.video_data.image_url = vid.picture;
           }
-          const kr = await meta(`/${META_KONTO}/adcreatives`, {}, { name: `${dato} · ${String(v.navn).slice(0, 60)}`, object_story_spec: JSON.stringify(story), degrees_of_freedom_spec: META_UTEN_AUTO, ...V });
-          steg.push({ steg: `annonse ${String(v.navn).slice(0, 40)}`, ok: true });
+          const kr = await prov(`annonse ${String(v.navn).slice(0, 40)}`, () => meta(`/${META_KONTO}/adcreatives`, {}, { name: `${dato} · ${String(v.navn).slice(0, 60)}`, object_story_spec: JSON.stringify(story), degrees_of_freedom_spec: META_UTEN_AUTO, ...V }));
           if (test) continue;
           const ad = await meta(`/${META_KONTO}/ads`, {}, { name: `${dato} · ${c.navn} · ${String(v.navn).slice(0, 60)}`, adset_id: gid!, creative: JSON.stringify({ creative_id: kr.id }), status: "ACTIVE" });
           annonser.push(String(ad.id));
