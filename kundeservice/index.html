@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="no"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>CNB Kundeservice</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<meta name="theme-color" content="#ffffff">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<style>body{margin:0}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}</style>
+<style>
+/* Layout: sticky toppbar, tallrad, tre-kolonners saksbrett; sak åpnes i panel delt i mail | ordre */
+:root{
+  --bg:#f5f6f7; --surface:#ffffff; --surface2:#eef0f2; --fg:#14161a; --muted:#646b75; --line:#dde1e6;
+  --accent:#111317; --accentFg:#ffffff;
+  --red:#c4352b; --redBg:#fbe9e7; --amber:#a86500; --amberBg:#fdf1dc; --green:#1f7a4a; --greenBg:#e3f4ea; --blue:#2457b8; --blueBg:#e6edfb; --violet:#6b3fb0; --violetBg:#efe8fa;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r:10px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0f1114; --surface:#181b20; --surface2:#21252b; --fg:#eceef1; --muted:#9aa1ab; --line:#2c3138;
+  --accent:#eceef1; --accentFg:#111317;
+  --red:#f07a70; --redBg:#3a1d1b; --amber:#f0b45a; --amberBg:#3a2a12; --green:#6fd19b; --greenBg:#163223; --blue:#8fb2f5; --blueBg:#1a2640; --violet:#bf9bf5; --violetBg:#2a1f3d; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1114; --surface:#181b20; --surface2:#21252b; --fg:#eceef1; --muted:#9aa1ab; --line:#2c3138;
+  --accent:#eceef1; --accentFg:#111317;
+  --red:#f07a70; --redBg:#3a1d1b; --amber:#f0b45a; --amberBg:#3a2a12; --green:#6fd19b; --greenBg:#163223; --blue:#8fb2f5; --blueBg:#1a2640; --violet:#bf9bf5; --violetBg:#2a1f3d; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:14px;line-height:1.45}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1400px;margin:0 auto}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+header.top .wrap{display:flex;align-items:center;gap:12px;padding-block:10px;flex-wrap:wrap}
+.logo{font-family:var(--display);font-weight:700;font-size:18px;letter-spacing:.02em}
+.logo span{font-weight:500;color:var(--muted)}
+.tabs{display:flex;gap:4px;margin-left:8px}
+.tab{border:0;background:transparent;padding:6px 12px;border-radius:999px;color:var(--muted);font-weight:500}
+.tab[aria-selected="true"]{background:var(--surface2);color:var(--fg)}
+.spacer{flex:1}
+.who{color:var(--muted);font-size:13px}
+.demo{background:var(--amberBg);color:var(--amber);font-size:12px;font-weight:600;padding:3px 8px;border-radius:999px;letter-spacing:.02em}
+.btn{border:1px solid var(--line);background:var(--surface);padding:7px 12px;border-radius:8px;font-weight:500}
+.btn:hover{background:var(--surface2)}
+.btn.primary{background:var(--accent);color:var(--accentFg);border-color:var(--accent)}
+.btn.primary:hover{opacity:.9}
+.btn.small{padding:4px 9px;font-size:12.5px}
+
+/* tallrad */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding-block:16px 8px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;text-align:left}
+.stat b{display:block;font-family:var(--display);font-size:26px;font-variant-numeric:tabular-nums;line-height:1.1}
+.stat small{color:var(--muted);font-size:12.5px}
+.stat.alert{border-color:var(--red);background:var(--redBg)}
+.stat.alert b,.stat.alert small{color:var(--red)}
+button.stat{cursor:pointer}
+
+.tools{display:flex;gap:8px;flex-wrap:wrap;padding-block:8px 12px;align-items:center}
+.tools input{flex:1;min-width:180px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 12px}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:500}
+.chip[aria-pressed="true"]{background:var(--accent);color:var(--accentFg);border-color:var(--accent)}
+
+/* brett */
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding-bottom:40px}
+.col{background:var(--surface2);border-radius:12px;padding:10px;min-height:200px;min-width:0}
+.col.drop{outline:2px dashed var(--blue);outline-offset:-4px}
+.col h2{font-family:var(--display);font-size:14px;font-weight:700;margin:2px 4px 10px;display:flex;justify-content:space-between;text-transform:uppercase;letter-spacing:.06em}
+.col h2 span{color:var(--muted);font-variant-numeric:tabular-nums}
+.cards{display:flex;flex-direction:column;gap:8px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:5px;text-align:left;width:100%}
+.card:hover{border-color:var(--muted)}
+.card.late{border-left:3px solid var(--red)}
+.card .row{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.card .name{font-weight:600}
+.card .subj{color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .meta{color:var(--muted);font-size:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.age{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.age.late{color:var(--red);font-weight:600}
+.tag{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.t-retur{background:var(--violetBg);color:var(--violet)}
+.t-bytte{background:var(--blueBg);color:var(--blue)}
+.t-pakke{background:var(--amberBg);color:var(--amber)}
+.t-skadet{background:var(--redBg);color:var(--red)}
+.t-annet{background:var(--surface2);color:var(--muted)}
+.t-rabatt{background:var(--greenBg);color:var(--green)}
+.empty{color:var(--muted);font-size:13px;padding:14px 6px;text-align:center}
+.mtabs{display:none}
+
+/* sakspanel */
+.overlay{position:fixed;inset:0;background:rgba(10,12,15,.45);z-index:20;display:flex;justify-content:flex-end}
+.panel{background:var(--bg);width:min(1100px,100%);height:100%;overflow:auto;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom,0px)}
+.panel-head{position:sticky;top:0;background:var(--surface);border-bottom:1px solid var(--line);padding:12px max(16px,env(safe-area-inset-right,0px)) 12px 16px;padding-top:calc(12px + env(safe-area-inset-top,0px));display:flex;gap:10px;align-items:center;flex-wrap:wrap;z-index:2}
+.panel-head h3{margin:0;font-family:var(--display);font-size:17px;flex:1;min-width:200px}
+.statusbar{display:flex;gap:4px;background:var(--surface2);border-radius:999px;padding:3px}
+.statusbar button{border:0;background:transparent;border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:500;color:var(--muted)}
+.statusbar button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;padding:14px 16px}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;min-width:0}
+.box h4{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}
+.mail{border-bottom:1px solid var(--line);padding-block:10px}
+.mail:first-of-type{padding-top:0}
+.mail:last-child{border-bottom:0}
+.mail .from{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted);margin-bottom:4px}
+.mail .from b{color:var(--fg)}
+.mail.ours{background:var(--surface2);border-radius:8px;padding:10px;border-bottom:0;margin-block:6px}
+.mail p{margin:0;white-space:pre-wrap}
+.note{background:var(--amberBg);color:var(--fg);border-radius:8px;padding:8px 10px;font-size:13px;margin-top:6px}
+.note b{color:var(--amber)}
+dl.order{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;margin:0}
+dl.order dt{color:var(--muted)}
+dl.order dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.items{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.items li{display:flex;justify-content:space-between;gap:8px;background:var(--surface2);border-radius:8px;padding:8px 10px}
+.items small{color:var(--muted)}
+.pre{color:var(--amber);font-weight:600;font-size:12px}
+.actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.reply{padding:0 16px 16px;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px}
+textarea{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px;resize:vertical;line-height:1.5}
+#draft{min-height:180px}
+.hint{color:var(--muted);font-size:12.5px;margin:6px 0 10px}
+.rowbtns{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--accent);color:var(--accentFg);padding:10px 16px;border-radius:999px;font-weight:500;z-index:30;box-shadow:0 4px 16px rgba(0,0,0,.2);max-width:calc(100% - 32px)}
+
+/* statistikk */
+.statgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding-block:16px 40px}
+.bars{display:flex;flex-direction:column;gap:8px}
+.bar{display:grid;grid-template-columns:120px minmax(0,1fr) 36px;gap:10px;align-items:center;font-size:13px}
+.bar .track{background:var(--surface2);border-radius:4px;height:14px;overflow:hidden}
+.bar .fill{height:100%;background:var(--fg);border-radius:4px}
+.bar .fill.hi{background:var(--red)}
+.bar b{text-align:right;font-variant-numeric:tabular-nums}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--muted);font-weight:500;font-size:12px}
+td.hot{color:var(--red);font-weight:600}
+.insight{background:var(--redBg);color:var(--fg);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:13px}
+.weeks{display:flex;align-items:flex-end;gap:10px;height:150px;padding-top:10px}
+.week{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
+.week .col2{width:100%;max-width:44px;background:var(--fg);border-radius:4px 4px 0 0}
+.week .col2.now{background:var(--blue)}
+.week small{color:var(--muted);font-size:11.5px}
+.week b{font-size:12px;font-variant-numeric:tabular-nums}
+
+/* innlogging */
+.login{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center}
+.login form{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:28px;width:min(360px,100%);display:flex;flex-direction:column;gap:12px}
+.login h1{font-family:var(--display);margin:0;font-size:24px}
+.login p{margin:0;color:var(--muted)}
+.login input{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px 12px}
+.err{color:var(--red);font-size:13px}
+
+/* ---- ren versjon: mindre rammer, mer luft ---- */
+:root{--bg:#ffffff;--surface:#ffffff;--surface2:#f3f4f6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111316;--surface:#111316;--surface2:#1d2025}}
+:root[data-theme="dark"]{--bg:#111316;--surface:#111316;--surface2:#1d2025}
+header.top{border-bottom-color:transparent}
+header.top .wrap{padding-block:16px}
+.summary{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-block:20px 6px}
+.summary p{margin:0;color:var(--muted);font-size:15px}
+.summary b{color:var(--fg);font-variant-numeric:tabular-nums}
+.summary .sep{margin:0 4px;opacity:.5}
+.latepill{border:0;background:var(--redBg);color:var(--red);border-radius:999px;padding:5px 12px;font-weight:600;font-size:13px}
+.latepill[aria-pressed="true"]{background:var(--red);color:var(--bg)}
+.tools{padding-block:12px 20px;flex-wrap:nowrap}
+.tools input,.tools select{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 12px}
+.tools select{flex:0 0 auto}
+.board{gap:28px}
+.col{background:transparent;padding:0}
+.col h2{font-family:var(--body);font-size:13px;font-weight:600;text-transform:none;letter-spacing:0;margin:0 2px 12px;color:var(--muted);justify-content:flex-start;gap:8px}
+.col h2 span{font-weight:400}
+.cards{gap:10px}
+.card{border-radius:12px;padding:14px 16px;gap:6px;border-color:var(--line)}
+.card:hover{border-color:var(--fg)}
+.card.done{opacity:.55}
+.card .name{font-weight:600}
+.card .subj{color:var(--muted)}
+.card .tag{align-self:flex-start;margin-top:2px}
+.tag{background:transparent!important;padding:0;font-weight:500;display:inline-flex;align-items:center;gap:6px;color:var(--muted)!important}
+.tag::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.tag.t-retur::before{background:var(--violet)}.tag.t-bytte::before{background:var(--blue)}.tag.t-pakke::before{background:var(--amber)}.tag.t-skadet::before{background:var(--red)}.tag.t-rabatt::before{background:var(--green)}.tag.t-annet::before{background:var(--muted)}
+.tag::before{opacity:1}
+.empty{border:1px dashed var(--line);border-radius:12px}
+.foot{padding-block:10px 40px}
+.link{border:0;background:none;color:var(--muted);padding:0;text-decoration:underline;text-underline-offset:3px;font-size:13px}
+.overlay{background:rgba(10,12,15,.35)}
+.panel{width:min(720px,100%);background:var(--bg)}
+.panel-head{border-bottom-color:transparent;justify-content:space-between}
+.iconbtn{border:0;background:var(--surface2);width:36px;height:36px;border-radius:50%;font-size:17px}
+.case{padding:4px 24px 32px;display:flex;flex-direction:column;gap:18px}
+.casehead h3{margin:0;font-family:var(--display);font-size:22px;text-wrap:balance}
+.who2{margin:6px 0 0;color:var(--muted);font-size:13px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;overflow-wrap:anywhere}
+.orderline{background:var(--surface2);border-radius:12px;padding:12px 14px}
+.orderline summary{cursor:pointer;display:flex;flex-direction:column;gap:2px;list-style:none}
+.orderline summary::-webkit-details-marker{display:none}
+.orderline summary::after{content:"Vis ordre og valg ▾";color:var(--muted);font-size:12px;margin-top:4px}
+.orderline[open] summary::after{content:"Skjul ▴"}
+.items1{color:var(--muted);font-size:13px}
+.orderline dl{margin-top:12px}
+.thread{display:flex;flex-direction:column;gap:14px}
+.mail{border:0;padding:0}
+.mail .from{margin-bottom:4px}
+.mail.ours{background:transparent;border-left:2px solid var(--line);border-radius:0;padding:0 0 0 12px;margin:0}
+.note{background:transparent;border-left:2px solid var(--amber);border-radius:0;padding:2px 0 2px 12px;color:var(--muted);margin:0}
+.composer{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:18px}
+.lbl{font-size:12.5px;color:var(--muted)}
+#draft{min-height:200px;border-radius:12px;padding:12px 14px}
+.composer textarea{border-radius:12px}
+.rowbtns{display:flex;align-items:center;gap:8px}
+.btn{border-radius:10px}
+#noteBox{display:flex;flex-direction:column;gap:8px;margin-top:6px}
+#noteBox[hidden]{display:none}
+.statgrid .box{border-color:var(--line);border-radius:14px}
+@media (max-width:700px){.case{padding:4px 16px 28px}.board{gap:10px}.tools select{max-width:42%}}
+
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.tplsel{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:5px 8px;font-size:12.5px;max-width:60%}
+.maler{max-width:760px;padding-block:20px 48px}
+.mintro h2{font-family:var(--display);font-size:22px;margin:0 0 6px}
+.mintro p{margin:0;color:var(--muted);max-width:62ch}
+.mg{font-size:13px;font-weight:600;color:var(--muted);margin:22px 0 8px}
+.mlist{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.mal{border-bottom:1px solid var(--line)}
+.mal summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:12px;padding:12px 2px;font-weight:500}
+.mal summary::-webkit-details-marker{display:none}
+.mal[open] .mchev{transform:rotate(180deg)}
+.mchev{color:var(--muted)}
+.mal pre{white-space:pre-wrap;font-family:var(--body);margin:0 0 10px;background:var(--surface2);border-radius:10px;padding:12px 14px;line-height:1.55}
+.mal mark{background:var(--blueBg);color:var(--blue);border-radius:4px;padding:0 3px}
+.mal .rowbtns{padding-bottom:12px}
+.noreply{margin:0;padding-left:18px;color:var(--muted);display:flex;flex-direction:column;gap:6px}
+@media (max-width:900px){
+  .split,.reply{grid-template-columns:minmax(0,1fr)}
+  .statgrid{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:700px){
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .board{grid-template-columns:minmax(0,1fr)}
+  .mtabs{display:flex;gap:4px;background:var(--surface2);border-radius:999px;padding:3px;margin-bottom:10px}
+  .mtabs button{flex:1;border:0;background:transparent;border-radius:999px;padding:7px 4px;font-weight:500;color:var(--muted);font-size:13px}
+  .mtabs button[aria-selected="true"]{background:var(--surface);color:var(--fg)}
+  .col:not(.mshow){display:none}
+  .col h2{display:none}
+  .tabs{order:3;width:100%;margin-left:0}
+  .who{display:none}
+  .bar{grid-template-columns:90px minmax(0,1fr) 30px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<style>
+.syncinfo{color:var(--muted);font-size:13px}
+.oppsett{max-width:640px;padding-block:24px 48px;display:flex;flex-direction:column;gap:16px}
+.oppsett h2{font-family:var(--display);font-size:22px;margin:0}
+.sjekk{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.sjekk li{display:flex;gap:10px;align-items:baseline}
+.ok{color:var(--green);font-weight:700}.mangler{color:var(--muted)}
+.oppsett-mini{margin-top:6px;font-size:13px}.oppsett-mini summary{cursor:pointer;color:var(--muted)}
+.oppsett-mini code{display:block;word-break:break-all;margin-top:8px;font-size:12px}
+.actions input{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:5px 9px;font-size:12.5px;min-width:0;flex:1}
+a.btn{text-decoration:none;display:inline-flex;align-items:center}
+.btn[disabled]{opacity:.5;cursor:default}
+.mail p a{color:var(--blue)}
+dl.order a{color:var(--blue)}
+</style>
+</head><body>
+<div id="app"></div>
+<script>
+(function(){
+const FN = 'https://tinrwyhbnfgcckfbmkrl.supabase.co/functions/v1/kundeservice';
+const SHOP_ADMIN = 'https://admin.shopify.com/store/kbxw06-i1/orders/';
+const H = 3600e3;
+const TAGS = {retur:"Retur",bytte:"Bytte størrelse",pakke:"Levering",skadet:"Feil på vare",rabatt:"Rabatt",bestilling:"Endre bestilling",foer_kjop:"Før kjøp",annet:"Annet"};
+const TAGCLS = {retur:"retur",bytte:"bytte",pakke:"pakke",skadet:"skadet",rabatt:"rabatt",bestilling:"annet",foer_kjop:"annet",annet:"annet"};
+const AARSAK = {for_liten:"For liten",for_stor:"For stor",skadet:"Skadet / feil",ombestemt:"Ombestemt seg",annet:"Annet"};
+const fmtKr = n => Math.round(n).toLocaleString("nb-NO")+" kr";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function ago(t){const m=Math.max(1,Math.round((Date.now()-t)/60000)); if(m<60) return m+" min"; const h=Math.floor(m/60); if(h<24) return h+" t"; const d=Math.floor(h/24); return d<14? d+" d" : Math.floor(d/7)+" uker";}
+function clock(t){const d=new Date(t);return d.toLocaleDateString("nb-NO",{day:"numeric",month:"short"})+" "+d.toLocaleTimeString("nb-NO",{hour:"2-digit",minute:"2-digit"});}
+async function sha(s){const h=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,"0")).join("");}
+function toast(t){const el=document.createElement("div");el.className="toast";el.textContent=t;document.body.appendChild(el);setTimeout(()=>el.remove(),3000);}
+
+let TOK=null, STATUS=null, SAKER=[], MALER=[], IKKE_SVAR=[], view="brett", filter="alle", q="", mcol="ny", openId=null, visFerdig=30, mq="", henter=false, importInfo=null;
+try{TOK=localStorage.getItem("cnbks_tok");}catch(e){}
+
+async function api(body){
+  const r=await fetch(FN,{method:"POST",headers:{"content-type":"application/json","x-cnb":TOK},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({feil:"Fikk ikke svar fra serveren"}));
+  if(r.status===401){TOK=null;try{localStorage.removeItem("cnbks_tok")}catch(e){};render();throw new Error("Logg inn på nytt");}
+  if(!r.ok||j.feil) throw new Error(j.feil||("Feil "+r.status));
+  return j;
+}
+const sisteKunde = c => [...c.meldinger].reverse().find(m=>m.fra==="kunde");
+const venterTid = c => { const s=sisteKunde(c); return s? s.tid : c.oppdatert; };
+const isLate = c => c.status!=="ferdig" && c.meldinger.length && c.meldinger[c.meldinger.length-1].fra==="kunde" && (Date.now()-venterTid(c))>24*H;
+const setSaker = list => { SAKER = list.slice().sort((a,b)=>b.oppdatert-a.oppdatert); };
+const upsert = s => { const i=SAKER.findIndex(x=>x.id===s.id); if(i>=0) SAKER[i]=s; else SAKER.unshift(s); };
+
+// ---------- innlogging ----------
+function renderLogin(){
+  $("#app").innerHTML=`<div class="login wrap"><form id="lf"><div class="logo">CNB <span>kundeservice</span></div><h1>Logg inn</h1><p>Bare for Linn og CNB-teamet.</p>
+  <label for="pw" class="lbl">Passord</label><input id="pw" type="password" autocomplete="current-password" autofocus>
+  <div class="err" id="perr" hidden></div><button class="btn primary" type="submit">Logg inn</button>
+  <details class="oppsett-mini"><summary>Første gang? Lag passordkode</summary><p class="hint">Skriv passordet dere vil bruke over, og trykk knappen. Lim koden inn som KS_HASH i Supabase.</p><button class="btn small" type="button" id="lagkode">Lag kode</button><code id="kode"></code></details>
+  </form></div>`;
+  $("#lf").onsubmit=async e=>{e.preventDefault(); const pw=$("#pw").value; if(!pw) return; TOK=await sha(pw);
+    try{ STATUS=await api({hva:"status"}); try{localStorage.setItem("cnbks_tok",TOK)}catch(_){}; start(); }
+    catch(err){ const el=$("#perr"); if(el){el.hidden=false; el.textContent= /passord|tilgang|logg inn/i.test(err.message)?"Feil passord.":err.message;} TOK=null; }};
+  $("#lagkode").onclick=async()=>{const pw=$("#pw").value; if(!pw){toast("Skriv passordet først");return;} $("#kode").textContent=await sha(await sha(pw));};
+}
+
+// ---------- oppstart ----------
+async function start(){
+  render();
+  try{ const m=await fetch("maler.json?v="+Date.now()).then(r=>r.json()); MALER=m.maler||[]; IKKE_SVAR=m.ikke_svar||[]; }catch(e){}
+  try{ STATUS=STATUS||await api({hva:"status"}); }catch(e){ toast(e.message); return; }
+  try{ const s=await api({hva:"saker"}); setSaker(s.saker||[]); STATUS.sist=s.sist; }catch(e){ toast(e.message); }
+  render();
+  const p=new URLSearchParams(location.search);
+  if(p.get("google")){ toast(p.get("google")==="ok"?"Kundeservice-mailen er koblet til":"Innloggingen mot Google feilet. Prøv igjen."); history.replaceState(null,"",location.pathname); }
+  if(STATUS.gmail){ if(!STATUS.importert) importer(true); else hent(); }
+}
+setInterval(()=>{ if(TOK&&STATUS&&STATUS.gmail&&STATUS.importert&&!document.hidden&&!openId) hent(true); }, 3*60e3);
+
+async function hent(stille){
+  if(henter) return; henter=true; renderSync();
+  try{ const r=await api({hva:"hent"}); setSaker(r.saker||SAKER); STATUS.sist=Date.now(); if(!stille||r.nye) toast(r.nye? `${r.nye} nye saker`:"Ingen nye mailer"); }
+  catch(e){ if(!stille) toast(e.message); }
+  henter=false; if(!openId) render(); else renderSync();
+}
+async function importer(forst){
+  if(henter) return; henter=true; importInfo={antall:0}; render();
+  try{
+    let r=await api({hva:"importer",start:forst});
+    while(!r.ferdig){ importInfo=r; renderSync(); r=await api({hva:"importer"}); }
+    importInfo=null; STATUS.importert=true; setSaker(r.saker||SAKER); STATUS.sist=Date.now(); toast(`Ferdig: ${r.antall} mailtråder gått gjennom`);
+  }catch(e){ toast("Importen stoppet: "+e.message+". Trykk «Hent alle gamle saker» for å fortsette."); importInfo=null; }
+  henter=false; render();
+}
+
+// ---------- ramme ----------
+function render(){
+  if(!TOK){ renderLogin(); return; }
+  $("#app").innerHTML=`<header class="top"><div class="wrap">
+    <div class="logo">CNB <span>kundeservice</span></div>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" id="tb-brett" aria-selected="${view==="brett"}">Saker</button>
+      <button class="tab" role="tab" id="tb-maler" aria-selected="${view==="maler"}">Svarmaler</button>
+      <button class="tab" role="tab" id="tb-stat" aria-selected="${view==="stat"}">Statistikk</button>
+      <button class="tab" role="tab" id="tb-opp" aria-selected="${view==="opp"}">Oppsett</button></div>
+    <div class="spacer"></div><span id="sync"></span></div></header>
+  <main class="wrap" id="main"></main>`;
+  for (const [id,v] of [["tb-brett","brett"],["tb-maler","maler"],["tb-stat","stat"],["tb-opp","opp"]]) $("#"+id).onclick=()=>{view=v;render();};
+  renderSync();
+  if(!STATUS){ $("#main").innerHTML=`<p class="hint" style="padding:40px 0">Laster …</p>`; return; }
+  if(view==="opp" || (!STATUS.gmail && view==="brett")) renderOppsett();
+  else if(view==="brett") renderBoard(); else if(view==="maler") renderMaler(); else renderStats();
+  if(openId) renderCase();
+}
+function renderSync(){
+  const el=$("#sync"); if(!el) return;
+  if(importInfo) el.innerHTML=`<span class="syncinfo">Henter gamle saker … ${importInfo.antall||0}${importInfo.anslag?" av ca. "+importInfo.anslag:""}</span>`;
+  else if(henter) el.innerHTML=`<span class="syncinfo">Henter mail …</span>`;
+  else el.innerHTML=STATUS&&STATUS.gmail?`<button class="link" id="hentBtn">Hent mail${STATUS.sist?" · sist "+ago(STATUS.sist)+" siden":""}</button>`:"";
+  const b=$("#hentBtn"); if(b) b.onclick=()=>hent();
+}
+
+// ---------- oppsett ----------
+function renderOppsett(){
+  const ok = v => v?`<span class="ok">✓</span>`:`<span class="mangler">○</span>`;
+  $("#main").innerHTML=`<section class="oppsett">
+    <h2>Oppsett</h2>
+    <ul class="sjekk">
+      <li>${ok(STATUS.google_oppsett)} Google-nøkkel i Supabase (GOOGLE_CLIENT_ID og GOOGLE_CLIENT_SECRET)</li>
+      <li>${ok(STATUS.gmail)} Kundeservice-mailen ${STATUS.gmail?`er koblet til (${esc(STATUS.gmail)})`:"er ikke koblet til"}</li>
+      <li>${ok(STATUS.shopify)} Shopify ${STATUS.shopify?"er koblet til":"svarer ikke"}</li>
+      <li>${ok(STATUS.ai)} Svarutkast med AI ${STATUS.ai?"er på":"er av (malene brukes i stedet)"}</li>
+      <li>${ok(STATUS.importert)} Gamle saker ${STATUS.importert?"er hentet":"er ikke hentet ennå"}</li>
+    </ul>
+    <div class="rowbtns" style="justify-content:flex-start;flex-wrap:wrap">
+      <button class="btn primary" id="koble" ${STATUS.google_oppsett?"":"disabled"}>${STATUS.gmail?"Koble til mailen på nytt":"Koble til kundeservice-mailen"}</button>
+      ${STATUS.gmail?`<button class="btn" id="imp">Hent alle gamle saker</button>`:""}
+      <button class="btn" id="loggut">Logg ut</button>
+    </div>
+    <p class="hint">Når du kobler til, logger du inn som ${"kundeservice@cesarnoirblix.com"} hos Google. Siden leser mailene og sender svar bare når du trykker Send.</p>
+  </section>`;
+  $("#koble").onclick=async()=>{ try{ const r=await api({hva:"google_start"}); location.href=r.url; }catch(e){ toast(e.message); } };
+  if($("#imp")) $("#imp").onclick=()=>importer(!STATUS.importert && !importInfo);
+  $("#loggut").onclick=()=>{TOK=null;try{localStorage.removeItem("cnbks_tok")}catch(e){};render();};
+}
+
+// ---------- brett ----------
+function renderBoard(){
+  const cnt=s=>SAKER.filter(c=>c.status===s).length;
+  const late=SAKER.filter(isLate).length;
+  const match=c=>(filter==="alle"||(filter==="sen"?isLate(c):c.type===filter)) && (!q || (c.kunde+" "+c.epost+" "+(c.ordre&&c.ordre.nr||"")+" "+c.emne+" "+c.meldinger.map(m=>m.tekst).join(" ")).toLowerCase().includes(q.toLowerCase()));
+  const cols=[["ny","Ny"],["pågår","Pågår"],["ferdig","Ferdig"]];
+  $("#main").innerHTML=`
+  <section class="summary">
+    <p><b>${cnt("ny")}</b> nye <span class="sep">·</span> <b>${cnt("pågår")}</b> pågår <span class="sep">·</span> <b>${cnt("ferdig")}</b> ferdig</p>
+    ${late?`<button class="latepill" id="lateBtn" aria-pressed="${filter==="sen"}">${late} har ventet over 24 t</button>`:""}
+  </section>
+  <div class="tools"><input id="q" type="search" placeholder="Søk etter kunde, ordre eller tekst" value="${esc(q)}" aria-label="Søk">
+    <select id="ft" aria-label="Type sak"><option value="alle">Alle typer</option>${Object.entries(TAGS).map(([k,v])=>`<option value="${k}" ${filter===k?"selected":""}>${v}</option>`).join("")}</select>
+  </div>
+  <div class="mtabs" role="tablist">${cols.map(([k,v])=>`<button role="tab" data-m="${k}" aria-selected="${mcol===k}">${v} ${cnt(k)}</button>`).join("")}</div>
+  <section class="board">${cols.map(([k,v])=>{
+    let list=SAKER.filter(c=>c.status===k&&match(c)).sort((a,b)=>k==="ferdig"?b.oppdatert-a.oppdatert:(isLate(b)-isLate(a))||(venterTid(a)-venterTid(b)));
+    const total=list.length; if(k==="ferdig") list=list.slice(0,visFerdig);
+    return `<div class="col ${mcol===k?"mshow":""}" data-col="${k}"><h2>${v}<span>${total}</span></h2><div class="cards">${
+      list.length?list.map(c=>`<button class="card ${k==="ferdig"?"done":""}" draggable="true" data-id="${c.id}">
+        <div class="row"><span class="name">${esc(c.kunde)}</span><span class="age ${isLate(c)?"late":""}">${ago(k==="ferdig"?c.oppdatert:venterTid(c))}</span></div>
+        <div class="subj">${esc(c.emne)}</div>
+        <span class="tag t-${TAGCLS[c.type]||"annet"}">${c.ikkeSvar?"Trenger ikke svar":(TAGS[c.type]||"Annet")}</span>
+      </button>`).join("")+(k==="ferdig"&&total>visFerdig?`<button class="btn small" id="flere">Vis flere (${total-visFerdig})</button>`:""):`<div class="empty">${k==="ny"?(henter?"Henter …":"Alt er tatt"):"Tomt"}</div>`}</div></div>`;}).join("")}
+  </section>`;
+  $("#q").oninput=e=>{q=e.target.value;renderBoard();const n=$("#q");n.focus();n.setSelectionRange(q.length,q.length);};
+  $("#ft").onchange=e=>{filter=e.target.value;renderBoard();};
+  document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{mcol=b.dataset.m;renderBoard();});
+  if($("#lateBtn")) $("#lateBtn").onclick=()=>{filter=filter==="sen"?"alle":"sen";renderBoard();};
+  if($("#flere")) $("#flere").onclick=()=>{visFerdig+=50;renderBoard();};
+  document.querySelectorAll(".card").forEach(el=>{
+    el.onclick=()=>{openId=el.dataset.id;renderCase();};
+    el.ondragstart=e=>{e.dataTransfer.setData("text/plain",el.dataset.id);};
+  });
+  document.querySelectorAll(".col").forEach(col=>{
+    col.ondragover=e=>{e.preventDefault();col.classList.add("drop");};
+    col.ondragleave=()=>col.classList.remove("drop");
+    col.ondrop=async e=>{e.preventDefault();col.classList.remove("drop");const c=SAKER.find(x=>x.id===e.dataTransfer.getData("text/plain"));if(c&&c.status!==col.dataset.col){await settStatus(c,col.dataset.col);renderBoard();}};
+  });
+}
+async function settStatus(c,s){ const gml=c.status; c.status=s; try{ const r=await api({hva:"oppdater",id:c.id,status:s}); upsert(r.sak); toast("Flyttet til "+(s==="ny"?"Ny":s==="pågår"?"Pågår":"Ferdig")); }catch(e){ c.status=gml; toast(e.message); } }
+
+// ---------- sak ----------
+function fyll(tekst,c){const o=c.ordre&&!c.ordre.feil?c.ordre:null;const pre=o&&o.varer.find(v=>/forhånd|pre-?order/i.test(v.str||"")&&v.ikkeSendt>0);const it=pre||(o&&o.varer[0]);
+  const v={fornavn:c.kunde.split(" ")[0],ordre:o?o.nr:"[ordrenummer]",sporing:o&&o.sporing[0]?(o.sporing[0].url||"[sporing "+o.sporing[0].nr+"]"):"[sporingslenke]",
+    vare:it?it.navn+" i str. "+it.str:"[vare]",leveringstid:pre&&(pre.str.match(/(\d+\s*[–-]\s*\d+\s*uker)/)||[])[1]||"[leveringstid]",rabattkode:"{rabattkode}"};
+  return tekst.replace(/\{(\w+)\}/g,(a,k)=>v[k]!==undefined?v[k]:"["+k+"]");}
+let lagreTimer=null;
+function renderCase(){
+  const c=SAKER.find(x=>x.id===openId); if(!c) return;
+  let ov=$("#ov"); if(!ov){ov=document.createElement("div");ov.id="ov";ov.className="overlay";document.body.appendChild(ov);document.body.style.overflow="hidden";}
+  const o=c.ordre&&!c.ordre.feil?c.ordre:null;
+  const lev={FULFILLED:"Sendt",UNFULFILLED:"Ikke sendt",PARTIALLY_FULFILLED:"Delvis sendt",ON_HOLD:"På vent",SCHEDULED:"Planlagt",IN_PROGRESS:"Under behandling"};
+  const itemsLine=o?o.varer.map(i=>`${esc(i.navn)} ${esc(i.str||"")}${i.ikkeSendt>0&&/forhånd|pre-?order/i.test(i.str||"")?` <span class="pre">· ikke sendt</span>`:""}`).join(", "):"";
+  const groups=[...new Set(MALER.map(m=>m.gruppe))];
+  ov.innerHTML=`<div class="panel" role="dialog" aria-modal="true" aria-labelledby="ch">
+   <div class="panel-head"><button class="iconbtn" id="close" aria-label="Lukk">←</button>
+     <div class="statusbar">${[["ny","Ny"],["pågår","Pågår"],["ferdig","Ferdig"]].map(([k,v])=>`<button data-s="${k}" aria-pressed="${c.status===k}">${v}</button>`).join("")}</div></div>
+   <div class="case">
+     <div class="casehead"><h3 id="ch">${esc(c.emne)}</h3>
+       <p class="who2">${esc(c.kunde)} · ${esc(c.epost)} · <span class="tag t-${TAGCLS[c.type]||"annet"}">${TAGS[c.type]||"Annet"}</span></p></div>
+     ${o?`<details class="orderline"><summary><span><b>${esc(o.nr)}</b> · ${lev[o.levering]||esc(o.levering)}${o.sendt?" "+new Date(o.sendt).toLocaleDateString("nb-NO",{day:"numeric",month:"short"}):""}</span><span class="items1">${itemsLine}</span></summary>
+       <dl class="order"><dt>Bestilt</dt><dd>${clock(o.dato)}</dd><dt>Sum</dt><dd>${fmtKr(o.sum)}</dd>
+       ${o.sporing.map(t=>`<dt>Sporing</dt><dd>${t.url?`<a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.nr||"Følg pakken")}</a>`:esc(t.nr)}${t.firma?" · "+esc(t.firma):""}</dd>`).join("")||"<dt>Sporing</dt><dd>Ikke sendt ennå</dd>"}
+       ${o.varer.map(i=>`<dt>${esc(i.navn)}</dt><dd>${esc(i.str||"")} · ${i.antall} stk · ${fmtKr(i.pris)}${i.ikkeSendt>0?" · <span class=\"pre\">ikke sendt</span>":""}</dd>`).join("")}</dl>
+       <div class="actions"><a class="btn small" href="${SHOP_ADMIN+o.id}" target="_blank" rel="noopener">Åpne i Shopify</a><button class="btn small" id="kode30">Lag 30 %-kode</button></div>
+     </details>`:`<div class="orderline"><span class="hint">${c.ordre&&c.ordre.feil?"Shopify: "+esc(c.ordre.feil):"Fant ingen ordre på "+esc(c.epost)+"."}</span>
+       <div class="actions"><input id="ordrenr" placeholder="Ordrenummer, f.eks. 1482" aria-label="Ordrenummer"><button class="btn small" id="finnOrdre">Finn ordre</button><button class="btn small" id="kode30">Lag 30 %-kode</button></div></div>`}
+     <div class="thread">
+       ${c.meldinger.map(m=>`<div class="mail ${m.fra==="oss"?"ours":""}"><div class="from"><b>${m.fra==="oss"?"CNB":esc(m.navn)}</b><span>${clock(m.tid)}</span></div><p>${esc(m.tekst)||"<i>(tom mail eller bare vedlegg)</i>"}</p></div>`).join("")}
+       ${(c.notater||[]).map(n=>`<div class="note">${esc(n)}</div>`).join("")}
+     </div>
+     <div class="composer">
+       <div class="rowbtns"><label for="draft" class="lbl">${c.utkast?"Forslag til svar · les over før du sender":"Svar"}</label><span class="spacer"></span>
+         <label for="tplSel" class="sr">Velg mal</label><select id="tplSel" class="tplsel"><option value="">${c.utkast?"Bytt mal…":"Velg mal…"}</option>${groups.map(g=>`<optgroup label="${esc(g)}">${MALER.filter(m=>m.gruppe===g).map(m=>`<option value="${m.id}" ${c.mal===m.id?"selected":""}>${esc(m.tittel)}</option>`).join("")}</optgroup>`).join("")}</select></div>
+       <textarea id="draft">${esc(c.utkast||"")}</textarea>
+       <div class="rowbtns"><button class="link" id="noteToggle">+ Internt notat</button>${STATUS.ai?`<button class="link" id="nyttUtkast">Skriv nytt forslag</button>`:""}<span class="spacer"></span>
+         <button class="btn" id="sendKeep">Send</button><button class="btn primary" id="sendDone">Send og ferdig</button></div>
+       <div id="noteBox" hidden><label for="noteIn" class="lbl">Internt notat (kunden ser det ikke)</label><textarea id="noteIn" rows="3" placeholder="F.eks. venter på svar fra lager"></textarea>
+         <div class="rowbtns"><span class="spacer"></span><button class="btn" id="addNote">Lagre notat</button></div></div>
+     </div>
+   </div></div>`;
+  const close=()=>{ov.remove();document.body.style.overflow="";openId=null;render();};
+  $("#close").onclick=close;
+  ov.onclick=e=>{if(e.target===ov)close();};
+  document.onkeydown=e=>{if(e.key==="Escape"&&$("#ov"))close();};
+  ov.querySelectorAll("[data-s]").forEach(b=>b.onclick=async()=>{await settStatus(c,b.dataset.s);renderCase();});
+  const lagreUtkast=()=>{clearTimeout(lagreTimer);lagreTimer=setTimeout(()=>api({hva:"oppdater",id:c.id,utkast:c.utkast,mal:c.mal}).catch(()=>{}),1200);};
+  $("#draft").oninput=e=>{c.utkast=e.target.value;lagreUtkast();};
+  $("#tplSel").onchange=e=>{const m=MALER.find(x=>x.id===e.target.value);if(!m)return;c.mal=m.id;c.utkast=fyll(m.tekst,c);$("#draft").value=c.utkast;lagreUtkast();toast("Mal satt inn. Sjekk det som står i [klammer]");};
+  const send=async ferdig=>{const t=$("#draft").value.trim(); if(!t){toast("Skriv et svar først");return;}
+    if(/\[[^\]]+\]|\{rabattkode\}/.test(t)){toast("Fyll inn det som står i [klammer] eller {rabattkode} først");return;}
+    const b1=$("#sendKeep"),b2=$("#sendDone"); b1.disabled=b2.disabled=true; b2.textContent="Sender …";
+    try{ const r=await api({hva:"send",id:c.id,tekst:t,ferdig}); upsert(r.sak); toast(ferdig?"Sendt og flyttet til Ferdig":"Sendt. Saken står i Pågår"); if(ferdig) close(); else renderCase(); }
+    catch(e){ toast("Ble ikke sendt: "+e.message); b1.disabled=b2.disabled=false; b2.textContent="Send og ferdig"; }};
+  $("#sendKeep").onclick=()=>send(false);
+  $("#sendDone").onclick=()=>send(true);
+  $("#noteToggle").onclick=()=>{const b=$("#noteBox");b.hidden=!b.hidden;if(!b.hidden)$("#noteIn").focus();};
+  $("#addNote").onclick=async()=>{const t=$("#noteIn").value.trim(); if(!t)return; try{ const r=await api({hva:"oppdater",id:c.id,notat:t+" (Linn)",status:c.status==="ny"?"pågår":undefined}); upsert(r.sak); renderCase(); toast("Notat lagret"); }catch(e){toast(e.message);} };
+  if($("#nyttUtkast")) $("#nyttUtkast").onclick=async e=>{e.target.textContent="Skriver …"; try{ const r=await api({hva:"nytt_utkast",id:c.id}); upsert(r.sak); renderCase(); }catch(err){ toast(err.message); e.target.textContent="Skriv nytt forslag"; } };
+  $("#kode30").onclick=async e=>{ e.target.disabled=true; e.target.textContent="Lager kode …";
+    try{ await api({hva:"oppdater",id:c.id,utkast:$("#draft").value}); const r=await api({hva:"rabattkode",id:c.id}); upsert(r.sak); renderCase(); toast("Kode laget: "+r.kode); }
+    catch(err){ toast(err.message); e.target.disabled=false; e.target.textContent="Lag 30 %-kode"; } };
+  if($("#finnOrdre")) $("#finnOrdre").onclick=async()=>{ const nr=$("#ordrenr").value.replace(/\D/g,""); try{ const r=await api({hva:"ordre",id:c.id,nr}); upsert(r.sak); renderCase(); if(!r.sak.ordre) toast("Fant ingen ordre"); }catch(e){toast(e.message);} };
+}
+
+// ---------- maler ----------
+function renderMaler(){
+  const groups=[...new Set(MALER.map(m=>m.gruppe))];
+  const hit=m=>!mq||(m.tittel+" "+m.tekst).toLowerCase().includes(mq.toLowerCase());
+  $("#main").innerHTML=`<section class="maler">
+    <div class="mintro"><h2>Svarmaler</h2><p>Ferdige svar skrevet ut fra retur- og fraktvilkårene. Når en mail kommer inn, velges riktig mal automatisk, og navn, ordrenummer og sporing fylles inn. Det som står i [klammer], fyller du inn selv.</p></div>
+    <div class="tools"><input id="mq" type="search" placeholder="Søk i maler" value="${esc(mq)}" aria-label="Søk i maler"></div>
+    ${groups.map(g=>{const list=MALER.filter(m=>m.gruppe===g&&hit(m));return list.length?`<h3 class="mg">${esc(g)}</h3><div class="mlist">${list.map(m=>`<details class="mal"><summary><span>${esc(m.tittel)}</span><span class="mchev">▾</span></summary><pre>${esc(m.tekst).replace(/\{(\w+)\}/g,'<mark>{$1}</mark>')}</pre><div class="rowbtns"><span class="spacer"></span><button class="btn small" data-copy="${m.id}">Kopier</button></div></details>`).join("")}</div>`:"";}).join("")}
+    <h3 class="mg">Trenger ikke svar</h3><ul class="noreply">${IKKE_SVAR.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+  </section>`;
+  $("#mq").oninput=e=>{mq=e.target.value;renderMaler();const n=$("#mq");n.focus();n.setSelectionRange(mq.length,mq.length);};
+  document.querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>{const m=MALER.find(x=>x.id===b.dataset.copy);
+    navigator.clipboard.writeText(m.tekst).then(()=>toast("Kopiert"),()=>toast("Kunne ikke kopiere. Marker teksten i stedet."));});
+}
+
+// ---------- statistikk ----------
+function uke(t){const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()+3-((d.getDay()+6)%7));const w1=new Date(d.getFullYear(),0,4);return 1+Math.round(((d-w1)/864e5-3+((w1.getDay()+6)%7))/7);}
+function renderStats(){
+  const ekte=SAKER.filter(c=>!c.ikkeSvar);
+  const weeks=[]; for(let i=7;i>=0;i--){const t=Date.now()-i*7*864e5; weeks.push({u:uke(t),fra:t-7*864e5,til:t});}
+  const wk=weeks.map(w=>({u:"Uke "+w.u,n:ekte.filter(c=>uke(c.opprettet)===w.u&&Date.now()-c.opprettet<63*864e5).length}));
+  const wmax=Math.max(1,...wk.map(w=>w.n));
+  const svartid=(fra,til)=>{const l=ekte.filter(c=>c.forsteSvar&&c.opprettet>=fra&&c.opprettet<til).map(c=>c.forsteSvar-c.opprettet);return l.length?l.reduce((a,b)=>a+b,0)/l.length:null;};
+  const fmtT=ms=>ms==null?"–":ms<H?Math.round(ms/60000)+" min":Math.floor(ms/H)+" t "+Math.round((ms%H)/60000)+" min";
+  const denne=svartid(Date.now()-7*864e5,Date.now()), forrige=svartid(Date.now()-14*864e5,Date.now()-7*864e5);
+  const typer=Object.entries(TAGS).map(([k,v])=>[v,ekte.filter(c=>c.type===k&&Date.now()-c.opprettet<30*864e5).length]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);
+  const tmax=Math.max(1,...typer.map(t=>t[1]));
+  const ret=ekte.filter(c=>(c.type==="retur"||c.type==="bytte")&&c.aarsak);
+  const aars=Object.entries(AARSAK).map(([k,v])=>[v,ret.filter(c=>c.aarsak===k).length]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);
+  const amax=Math.max(1,...aars.map(a=>a[1]));
+  const prod={}; ret.forEach(c=>{const o=c.ordre&&!c.ordre.feil?c.ordre:null; if(!o) return; o.varer.forEach(v=>{const k=v.navn+"|"+(v.str||"").replace(/\s*\(.*\)/,""); prod[k]=prod[k]||{navn:v.navn,str:(v.str||"").replace(/\s*\(.*\)/,""),for_liten:0,for_stor:0,annet:0}; const a=c.aarsak; prod[k][a==="for_liten"||a==="for_stor"?a:"annet"]++;});});
+  const prows=Object.values(prod).sort((a,b)=>(b.for_liten+b.for_stor+b.annet)-(a.for_liten+a.for_stor+a.annet)).slice(0,12);
+  const bars=(l,max)=>l.length?`<div class="bars">${l.map((r,i)=>`<div class="bar"><span>${esc(r[0])}</span><div class="track"><div class="fill ${i===0?"hi":""}" style="width:${r[1]/max*100}%"></div></div><b>${r[1]}</b></div>`).join("")}</div>`:`<p class="hint">Ingen data ennå.</p>`;
+  $("#main").innerHTML=`<section class="statgrid">
+   <div class="box"><h4>Nye saker per uke</h4><div class="weeks">${wk.map((w,i)=>`<div class="week"><b>${w.n}</b><div class="col2 ${i===wk.length-1?"now":""}" style="height:${Math.max(2,w.n/wmax*100)}%"></div><small>${w.u}</small></div>`).join("")}</div>
+     <p class="hint" style="margin-top:10px">Snitt tid til første svar siste 7 dager: <b>${fmtT(denne)}</b>. Uken før: ${fmtT(forrige)}.</p></div>
+   <div class="box"><h4>Typer saker siste 30 dager</h4>${bars(typer,tmax)}</div>
+   <div class="box"><h4>Returårsaker (retur og bytte)</h4>${bars(aars,amax)}</div>
+   <div class="box"><h4>Returer per vare og størrelse</h4>${prows.length?`<div class="tbl"><table><thead><tr><th>Vare</th><th>Str.</th><th>For liten</th><th>For stor</th><th>Annet</th></tr></thead><tbody>${prows.map(r=>`<tr><td>${esc(r.navn)}</td><td>${esc(r.str)}</td><td class="${r.for_liten>=3?"hot":""}">${r.for_liten}</td><td class="${r.for_stor>=3?"hot":""}">${r.for_stor}</td><td>${r.annet}</td></tr>`).join("")}</tbody></table></div>`:`<p class="hint">Ingen returer med ordre ennå.</p>`}</div>
+  </section>`;
+}
+
+if(TOK) start(); else render();
+})();
+</script>
+
+</body></html>

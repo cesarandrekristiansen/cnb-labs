@@ -1,0 +1,411 @@
+// Supabase Edge Function «kundeservice» for siden cesarnoirblix.com/kundeservice (Linn).
+// Leser kundeservice-mailen (Gmail API), finner ordren i Shopify, sorterer saken og skriver et svarutkast.
+// Linn leser over og trykker Send selv. Funksjonen sender ALDRI noe til kunder på egen hånd.
+//
+// Oppsett i Supabase (Edge Functions → kundeservice): «Verify JWT» AV.
+// Secrets: KS_HASH (passordkoden til siden), GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
+// Brukes fra før: SHOPIFY_SHOP, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET, ANTHROPIC_API_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
+// Lagrer alt i tabellen annonse_kv (nøkler som starter med «ks_»).
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const APP = "https://cesarnoirblix.com/kundeservice";
+const SELF = (Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "") + "/functions/v1/kundeservice";
+const MALER_URL = "https://cesarandrekristiansen.github.io/cnb-labs/kundeservice/maler.json";
+const ADRESSE = "kundeservice@cesarnoirblix.com";
+const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
+const MODELL = "claude-sonnet-5-5";
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "content-type, x-cnb",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "content-type": "application/json" } });
+
+async function sha(s: string) {
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function getKv(k: string) {
+  const { data } = await db.from("annonse_kv").select("value").eq("key", k).maybeSingle();
+  return data?.value ?? null;
+}
+async function setKv(k: string, v: string) {
+  await db.from("annonse_kv").upsert({ key: k, value: v, updated_at: new Date().toISOString() });
+}
+const getJson = async (k: string, d: any) => { try { return JSON.parse((await getKv(k)) || "null") ?? d; } catch { return d; } };
+
+// ---------- typer saker ----------
+type Melding = { id: string; fra: "kunde" | "oss"; navn: string; tid: number; tekst: string; msgId?: string };
+type Sak = {
+  id: string; kunde: string; epost: string; emne: string; type: string; status: "ny" | "pågår" | "ferdig";
+  meldinger: Melding[]; notater: string[]; utkast: string; mal: string; aarsak: string | null;
+  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean;
+};
+const TYPER = ["retur", "bytte", "pakke", "skadet", "rabatt", "bestilling", "foer_kjop", "annet"];
+
+// ---------- Google / Gmail ----------
+async function googleToken() {
+  const g = await getJson("ks_google", null);
+  if (!g?.refresh) throw new Error("Kundeservice-mailen er ikke koblet til");
+  if (g.access && g.utloper > Date.now() + 60e3) return g.access as string;
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: Deno.env.get("GOOGLE_CLIENT_ID")!, client_secret: Deno.env.get("GOOGLE_CLIENT_SECRET")!, refresh_token: g.refresh, grant_type: "refresh_token" }),
+  }).then((x) => x.json());
+  if (!r.access_token) throw new Error("Google-innloggingen har gått ut. Koble til mailen på nytt.");
+  await setKv("ks_google", JSON.stringify({ ...g, access: r.access_token, utloper: Date.now() + (r.expires_in || 3000) * 1000 }));
+  return r.access_token as string;
+}
+async function gmail(path: string, init?: RequestInit) {
+  const t = await googleToken();
+  const r = await fetch(GMAIL + path, { ...init, headers: { authorization: "Bearer " + t, "content-type": "application/json", ...(init?.headers || {}) } });
+  const j = await r.json();
+  if (!r.ok) throw new Error("Gmail: " + (j.error?.message || r.status));
+  return j;
+}
+const b64dec = (s: string) => {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+  return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+};
+const b64enc = (s: string) => {
+  const bytes = new TextEncoder().encode(s); let bin = ""; bytes.forEach((b) => (bin += String.fromCharCode(b)));
+  return btoa(bin);
+};
+const header = (m: any, n: string) => (m.payload?.headers || []).find((h: any) => h.name.toLowerCase() === n.toLowerCase())?.value || "";
+function tekstFra(p: any): string {
+  if (!p) return "";
+  if (p.mimeType === "text/plain" && p.body?.data) return b64dec(p.body.data);
+  for (const c of p.parts || []) { const t = tekstFra(c); if (t) return t; }
+  if (p.mimeType === "text/html" && p.body?.data) return b64dec(p.body.data).replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+  for (const c of p.parts || []) { if (c.mimeType === "text/html" && c.body?.data) return tekstFra({ ...c }); }
+  return "";
+}
+// Fjerner sitat av tidligere mailer («Den 2. des. skrev …», linjer med >).
+function rens(t: string) {
+  const linjer = t.replace(/\r/g, "").split("\n");
+  const ut: string[] = [];
+  for (const l of linjer) {
+    if (/^(On|Den|På|Am|Le) .+(wrote|skrev|schrieb|a écrit):?\s*$/i.test(l.trim()) || /^-{2,}\s*(Original|Opprinnelig)/i.test(l.trim()) || /^(From|Fra):\s.+@/i.test(l.trim())) break;
+    if (l.startsWith(">")) continue;
+    ut.push(l);
+  }
+  return ut.join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 6000);
+}
+const epostAv = (fra: string) => (fra.match(/<([^>]+)>/)?.[1] || fra).trim().toLowerCase();
+const navnAv = (fra: string) => (fra.match(/^"?([^"<]+?)"?\s*</)?.[1] || epostAv(fra).split("@")[0]).trim();
+const AUTOMATISK = /(no-?reply|mailer-daemon|notifications?@|mailer@shopify|@shopify\.com|@tiktok|@facebookmail|@google\.com|newsletter|nyhetsbrev|@omnisend|postmaster)/i;
+
+// ---------- Shopify ----------
+async function shopToken() {
+  const c = await getJson("ks_shop", null);
+  if (c?.token && c.utloper > Date.now() + 60e3) return c.token as string;
+  const shop = shopDomene();
+  const r = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: Deno.env.get("SHOPIFY_CLIENT_ID")!, client_secret: Deno.env.get("SHOPIFY_CLIENT_SECRET")! }),
+  }).then((x) => x.json());
+  if (!r.access_token) throw new Error("Fikk ikke tilgang til Shopify");
+  await setKv("ks_shop", JSON.stringify({ token: r.access_token, utloper: Date.now() + (r.expires_in || 3600) * 1000 }));
+  return r.access_token as string;
+}
+function shopDomene() {
+  const s = (Deno.env.get("SHOPIFY_SHOP") || "").replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  return s.includes(".") ? s : s + ".myshopify.com";
+}
+async function shopify(query: string, variables: any) {
+  const r = await fetch(`https://${shopDomene()}/admin/api/2025-10/graphql.json`, {
+    method: "POST", headers: { "content-type": "application/json", "X-Shopify-Access-Token": await shopToken() },
+    body: JSON.stringify({ query, variables }),
+  }).then((x) => x.json());
+  if (r.errors) throw new Error("Shopify: " + JSON.stringify(r.errors).slice(0, 200));
+  return r.data;
+}
+async function ordreFor(epost: string, tekst: string) {
+  const nr = tekst.match(/#?\b(1\d{3,5})\b/)?.[1];
+  const q = nr ? `name:#${nr} OR email:"${epost}"` : `email:"${epost}"`;
+  const d = await shopify(`query($q:String!){orders(first:3,query:$q,sortKey:CREATED_AT,reverse:true){nodes{
+    id legacyResourceId name createdAt email displayFinancialStatus displayFulfillmentStatus totalPriceSet{shopMoney{amount}}
+    lineItems(first:10){nodes{title variantTitle quantity unfulfilledQuantity originalUnitPriceSet{shopMoney{amount}}}}
+    fulfillments(first:5){createdAt status trackingInfo{number url company}}}}}`, { q });
+  const o = (d.orders?.nodes || []).find((x: any) => nr && x.name === "#" + nr) || d.orders?.nodes?.[0];
+  if (!o) return null;
+  const spor = o.fulfillments.flatMap((f: any) => f.trackingInfo || []);
+  return {
+    nr: o.name, id: o.legacyResourceId, dato: o.createdAt, sum: Number(o.totalPriceSet.shopMoney.amount),
+    betaling: o.displayFinancialStatus, levering: o.displayFulfillmentStatus,
+    sendt: o.fulfillments.map((f: any) => f.createdAt).sort()[0] || null,
+    sporing: spor.map((t: any) => ({ nr: t.number, url: t.url, firma: t.company })),
+    varer: o.lineItems.nodes.map((i: any) => ({ navn: i.title, str: i.variantTitle, antall: i.quantity, ikkeSendt: i.unfulfilledQuantity, pris: Number(i.originalUnitPriceSet.shopMoney.amount) })),
+  };
+}
+
+// ---------- sortering og svarutkast ----------
+let MALER_CACHE: any = null;
+async function maler() {
+  if (MALER_CACHE) return MALER_CACHE;
+  try { MALER_CACHE = await fetch(MALER_URL).then((r) => r.json()); } catch { MALER_CACHE = { maler: [] }; }
+  return MALER_CACHE;
+}
+const VILKAR = `Fakta om CNB (klesmerke, nettbutikk cesarnoirblix.com). Bruk bare dette, ikke lov noe annet:
+- 14 dagers angrerett fra dagen etter at kunden mottok varen. Ingen grunn trengs.
+- Retur og bytte: kunden sender pakken med Helthjem til postkassen på adressen CNB AS, Abildsøfaret 18, 1187 Oslo. Legg ved navn, e-post og ordrenummer. Kunden betaler frakten selv.
+- Unntak: skadet vare, feil på varen eller feil størrelse/vare sendt av oss: da dekker CNB frakten (kunden sender kvitteringen, får fraktkostnaden tilbake).
+- Bytte: kunden sender varen tilbake, får beskjed når den er mottatt, bestiller så ny størrelse på nettsiden selv og får pengene for den første tilbake.
+- Refusjon til samme betalingsmåte, senest 14 dager etter beskjed om angrerett.
+- Frakt i Norge er gratis. Leveringstid 1–2 uker. Til Europa/USA gratis frakt, toll inkludert til Europa, 5–8 virkedager.
+- Forhåndsbestilte varer har egen leveringstid som står i varenavnet. Varer på lager sendes først, forhåndsbestilte kommer senere uten ekstra kostnad.
+- Alle får automatisk 10 % på hele bestillingen. Studentrabatt gir 20 % på hele bestillingen. Rabatter kan ikke kombineres.
+- CNB pakker ikke varene selv: ikke skriv «vi pakker alt selv».
+- Samarbeid/influencer/presse: kort takk, sendes videre til grunnleggerne.
+- Kunder som har ventet lenge (forsinket eller forhåndsbestilt vare) og vil ha pengene tilbake: bruk malen «venter30». Tilby en rabattkode på 30 % på ett kjøp hvis de beholder bestillingen, men si tydelig at de får pengene tilbake hvis de heller vil det. Skriv koden som {rabattkode}, Linn lager den med en knapp.`;
+
+function regelSortering(tekst: string) {
+  const t = tekst.toLowerCase();
+  const type = /skadet|ødelagt|hull|defekt|løs søm|feil vare|feil størrelse sendt/.test(t) ? "skadet"
+    : /bytt|bytte|annen størrelse|større|mindre str/.test(t) ? "bytte"
+    : /retur|angre|refus|pengene tilbake/.test(t) ? "retur"
+    : /hvor er|sporing|ikke fått|ikke mottatt|levering|pakken/.test(t) ? "pakke"
+    : /rabatt|kode|student/.test(t) ? "rabatt"
+    : /endre|avbestill|kanseller|adresse/.test(t) ? "bestilling"
+    : /størrelse|passer|lager|kommer .* tilbake/.test(t) ? "foer_kjop" : "annet";
+  const kortTakk = t.replace(/[^a-zæøå ]/g, "").trim().split(/\s+/).length <= 6 && /^(tusen )?takk|^ok|^supert|^flott|^perfekt/.test(t.trim());
+  const aarsak = /for liten|for små|for trang/.test(t) ? "for_liten" : /for stor|for vid/.test(t) ? "for_stor" : /skadet|ødelagt|hull|defekt/.test(t) ? "skadet" : (type === "retur" ? "annet" : null);
+  return { type, trenger_svar: !kortTakk, aarsak };
+}
+function fyll(tekst: string, sak: Sak) {
+  const o = sak.ordre; const pre = o?.varer?.find((v: any) => /forhånd|pre-?order/i.test(v.str || "") && v.ikkeSendt > 0);
+  const v: Record<string, string> = {
+    rabattkode: "{rabattkode}",
+    fornavn: sak.kunde.split(" ")[0], ordre: o?.nr || "[ordrenummer]",
+    sporing: o?.sporing?.[0]?.url || (o?.sporing?.[0]?.nr ? `[sporing ${o.sporing[0].nr}]` : "[sporingslenke]"),
+    vare: pre ? `${pre.navn} i str. ${pre.str}` : o?.varer?.[0] ? `${o.varer[0].navn} i str. ${o.varer[0].str}` : "[vare]",
+    leveringstid: pre?.str?.match(/(\d+\s*[–-]\s*\d+\s*uker)/)?.[1] || "[leveringstid]",
+  };
+  return tekst.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? `[${k}]`);
+}
+async function vurder(sak: Sak) {
+  const m = await maler();
+  const siste = [...sak.meldinger].reverse().find((x) => x.fra === "kunde");
+  const regel = regelSortering((sak.emne + "\n" + (siste?.tekst || "")));
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) {
+    const mal = m.maler.find((x: any) => ({ retur: "retur", bytte: "bytte", pakke: sak.ordre?.sporing?.length ? "sendt" : "ikkesendt", skadet: "skadet", rabatt: "rabatt", bestilling: "endre", foer_kjop: "storrelse" } as any)[regel.type] === x.id);
+    return { ...regel, mal: mal?.id || "", utkast: regel.trenger_svar && mal ? fyll(mal.tekst, sak) : "" };
+  }
+  const prompt = `Du hjelper Linn i kundeservice hos klesmerket CNB. Les mailtråden og ordren, sorter saken og skriv et svarutkast på norsk som Linn kan sende etter å ha lest over.
+${VILKAR}
+
+Svarmaler (bruk den som passer best som utgangspunkt, tilpass til det kunden faktisk spør om):
+${m.maler.map((x: any) => `[${x.id}] ${x.tittel}\n${x.tekst}`).join("\n\n")}
+
+Ordre fra Shopify: ${JSON.stringify(sak.ordre || "fant ingen ordre på e-posten")}
+
+Mailtråd (eldst først):
+${sak.meldinger.map((x) => `--- ${x.fra === "kunde" ? "KUNDE" : "CNB"} (${new Date(x.tid).toISOString().slice(0, 16)}):\n${x.tekst}`).join("\n")}
+
+Regler for utkastet: kort, vennlig og konkret, du-form, ikke tankestrek, signer «Hilsen Linn\\nCNB kundeservice». Fyll inn navn, ordrenummer og sporing fra ordren. Det du ikke vet, skriver du i [klammer] så Linn fyller inn. La {rabattkode} stå som den er. Ikke lov noe som ikke står i faktaene.
+Typer: ${TYPER.join(", ")}. trenger_svar=false hvis kunden bare sier takk/ok, eller det er reklame/spam/automatisk mail.
+aarsak (bare for retur/bytte): for_liten, for_stor, skadet, ombestemt, annet, ellers null.
+Svar KUN med JSON: {"type":"...","trenger_svar":true,"aarsak":null,"mal":"mal-id eller tom","emne":"kort emne på norsk, maks 6 ord","utkast":"..."}`;
+  try {
+    const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model: MODELL, max_tokens: 2000, messages: [{ role: "user", content: prompt }] }) }).then((x) => x.json());
+    const t = (r.content || []).map((c: any) => c.text || "").join("").match(/\{[\s\S]*\}/);
+    const j = JSON.parse(t![0]);
+    return { type: TYPER.includes(j.type) ? j.type : regel.type, trenger_svar: j.trenger_svar !== false, aarsak: j.aarsak || null, mal: j.mal || "", emne: j.emne || "", utkast: j.trenger_svar === false ? "" : String(j.utkast || "") };
+  } catch { return { ...regel, mal: "", utkast: "" }; }
+}
+
+// ---------- henting av mailer ----------
+// Gjør én Gmail-tråd om til en sak. «gammelImport» = sak fra før siden fantes: sorteres med enkle regler,
+// og bare de som fortsatt venter på svar får AI-utkast.
+async function behandle(t: { id: string; historyId: string }, saker: Record<string, Sak>, min: string, ctx: { vurdert: number; maks: number; nye: number }, gammelImport = false) {
+  const gammel = saker[t.id];
+  if (gammel && gammel.historyId === t.historyId) return;
+  const tr = await gmail(`/threads/${t.id}?format=full`);
+  const msgs = (tr.messages || []).filter((m: any) => !(m.labelIds || []).includes("DRAFT"));
+  const meldinger: Melding[] = msgs.map((m: any) => {
+    const fra = header(m, "From"); const oss = epostAv(fra) === min || epostAv(fra) === ADRESSE;
+    return { id: m.id, fra: oss ? "oss" : "kunde", navn: navnAv(fra), tid: Number(m.internalDate), tekst: rens(tekstFra(m.payload)), msgId: header(m, "Message-ID") || header(m, "Message-Id") };
+  });
+  const forsteKunde = meldinger.find((x) => x.fra === "kunde");
+  if (!forsteKunde) return; // tråder vi har startet selv
+  const fm = msgs.find((m: any) => m.id === forsteKunde.id);
+  const epost = epostAv(header(fm, "Reply-To") || header(fm, "From"));
+  const sisteKunde = [...meldinger].reverse().find((x) => x.fra === "kunde")!;
+  const sisteErKunde = meldinger[meldinger.length - 1].fra === "kunde";
+  const sak: Sak = gammel ? { ...gammel } : {
+    id: t.id, kunde: forsteKunde.navn, epost, emne: header(msgs[0], "Subject") || "(uten emne)", type: "annet", status: "ny",
+    meldinger: [], notater: [], utkast: "", mal: "", aarsak: null, ordre: null, historyId: "", opprettet: forsteKunde.tid, oppdatert: 0, forsteSvar: null,
+  };
+  const nyKundemelding = !gammel || sisteKunde.id !== [...gammel.meldinger].reverse().find((x) => x.fra === "kunde")?.id;
+  sak.meldinger = meldinger; sak.historyId = t.historyId; sak.oppdatert = meldinger[meldinger.length - 1].tid;
+  sak.forsteSvar = meldinger.find((x) => x.fra === "oss" && x.tid > forsteKunde.tid)?.tid || null;
+  saker[t.id] = sak;
+  if (AUTOMATISK.test(epost)) { sak.ikkeSvar = true; sak.status = "ferdig"; return; }
+  if (!gammel) ctx.nye++;
+  if (gammelImport && !gammel) {
+    // Status ut fra hvem som skrev sist: vi svarte sist = ferdig, kunden skrev sist etter at vi har svart = pågår, aldri svart = ny.
+    const r = regelSortering(sak.emne + "\n" + sisteKunde.tekst);
+    sak.type = r.type; sak.aarsak = r.aarsak;
+    sak.status = !sisteErKunde ? "ferdig" : sak.forsteSvar ? "pågår" : "ny";
+    if (sisteErKunde && !r.trenger_svar) { sak.status = "ferdig"; sak.ikkeSvar = true; }
+    if (sak.status === "ferdig") return;
+  }
+  if (nyKundemelding && sisteErKunde) {
+    if (!sak.ordre) { try { sak.ordre = await ordreFor(epost, meldinger.map((x) => x.tekst).join(" ") + " " + sak.emne); } catch (e) { sak.ordre = { feil: String((e as Error).message) }; } }
+    if (ctx.vurdert < ctx.maks) {
+      ctx.vurdert++;
+      const v: any = await vurder(sak);
+      sak.type = v.type; sak.aarsak = v.aarsak ?? sak.aarsak; sak.mal = v.mal; sak.utkast = v.utkast;
+      if (v.emne && !gammel) sak.emne = v.emne;
+      if (!v.trenger_svar) { sak.status = "ferdig"; sak.ikkeSvar = true; if (!gammel) sak.notater.push("Lukket automatisk: trenger ikke svar"); }
+      else if (gammel && gammel.status === "ferdig") { sak.status = "ny"; sak.ikkeSvar = false; sak.notater.push("Åpnet igjen: kunden skrev på nytt"); }
+    }
+  }
+}
+async function lagre(saker: Record<string, Sak>) {
+  const alle = Object.values(saker).sort((a, b) => b.oppdatert - a.oppdatert).slice(0, 3000);
+  await setKv("ks_saker", JSON.stringify(Object.fromEntries(alle.map((s) => [s.id, s]))));
+  return alle;
+}
+const grunnSok = (g: any) => `${g.filter || ""} -in:spam -in:trash -in:chats -in:drafts`.trim();
+
+// Nye og oppdaterte mailer siste 7 dager (også arkiverte og svar vi har sendt).
+async function hent() {
+  const saker: Record<string, Sak> = await getJson("ks_saker", {});
+  const g = await getJson("ks_google", {});
+  const min = (g.epost || ADRESSE).toLowerCase();
+  const list = await gmail(`/threads?maxResults=40&q=${encodeURIComponent(grunnSok(g) + " newer_than:7d")}`);
+  const ctx = { vurdert: 0, maks: 12, nye: 0 };
+  for (const t of list.threads || []) await behandle(t, saker, min, ctx);
+  const alle = await lagre(saker);
+  await setKv("ks_sist", String(Date.now()));
+  return { nye: ctx.nye, saker: alle };
+}
+
+// Henter ALLE gamle saker, 25 tråder per kall. Siden kaller igjen til «ferdig» er true.
+async function importer(start: boolean) {
+  const saker: Record<string, Sak> = await getJson("ks_saker", {});
+  const g = await getJson("ks_google", {});
+  const min = (g.epost || ADRESSE).toLowerCase();
+  const st = start ? { side: "", antall: 0 } : await getJson("ks_import", { side: "", antall: 0 });
+  if (st.ferdig) return { ferdig: true, antall: st.antall, saker: Object.values(saker) };
+  const list = await gmail(`/threads?maxResults=25&q=${encodeURIComponent(grunnSok(g))}${st.side ? "&pageToken=" + st.side : ""}`);
+  const ctx = { vurdert: 0, maks: 4, nye: 0 };
+  for (const t of list.threads || []) await behandle(t, saker, min, ctx, true);
+  const ny = { side: list.nextPageToken || "", antall: st.antall + (list.threads || []).length, ferdig: !list.nextPageToken, anslag: list.resultSizeEstimate };
+  await setKv("ks_import", JSON.stringify(ny));
+  const alle = await lagre(saker);
+  return { ...ny, saker: ny.ferdig ? alle : undefined };
+}
+
+// ---------- sending ----------
+const hodeKode = (s: string) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64enc(s)}?=`;
+async function send(sak: Sak, tekst: string) {
+  const g = await getJson("ks_google", {});
+  const fra = g.epost || ADRESSE;
+  const siste = [...sak.meldinger].reverse().find((x) => x.msgId);
+  const emne = /^re:/i.test(sak.emne) ? sak.emne : "Re: " + (sak.meldinger.length ? (await gmail(`/threads/${sak.id}?format=metadata&metadataHeaders=Subject`)).messages?.[0]?.payload?.headers?.find((h: any) => h.name === "Subject")?.value || sak.emne : sak.emne);
+  const raw = [
+    `From: CNB kundeservice <${fra}>`, `To: ${sak.epost}`, `Subject: ${hodeKode(/^re:/i.test(emne) ? emne : "Re: " + emne)}`,
+    ...(siste?.msgId ? [`In-Reply-To: ${siste.msgId}`, `References: ${sak.meldinger.map((m) => m.msgId).filter(Boolean).join(" ")}`] : []),
+    "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64enc(tekst).replace(/.{76}/g, "$&\r\n"),
+  ].join("\r\n");
+  const r = await gmail("/messages/send", { method: "POST", body: JSON.stringify({ raw: b64enc(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), threadId: sak.id }) });
+  return r.id as string;
+}
+
+// ---------- server ----------
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  const url = new URL(req.url);
+
+  // Google sender brukeren hit etter innlogging.
+  if (req.method === "GET" && url.searchParams.get("code") && url.searchParams.get("state")) {
+    const st = await getKv("ks_oauth_state");
+    if (!st || st !== url.searchParams.get("state")) return Response.redirect(APP + "/?google=feil", 302);
+    await setKv("ks_oauth_state", "");
+    const r = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ code: url.searchParams.get("code")!, client_id: Deno.env.get("GOOGLE_CLIENT_ID")!, client_secret: Deno.env.get("GOOGLE_CLIENT_SECRET")!, redirect_uri: SELF, grant_type: "authorization_code" }),
+    }).then((x) => x.json());
+    if (!r.refresh_token) return Response.redirect(APP + "/?google=feil", 302);
+    const prof = await fetch(GMAIL + "/profile", { headers: { authorization: "Bearer " + r.access_token } }).then((x) => x.json());
+    const epost = String(prof.emailAddress || "").toLowerCase();
+    // Er det en annen innboks (f.eks. hei@) som får kundeservice-mailene, hentes bare mail sendt til kundeservice@.
+    const filter = epost === ADRESSE ? "" : `{to:${ADRESSE} deliveredto:${ADRESSE} cc:${ADRESSE}}`;
+    await setKv("ks_google", JSON.stringify({ refresh: r.refresh_token, access: r.access_token, utloper: Date.now() + (r.expires_in || 3000) * 1000, epost, filter }));
+    return Response.redirect(APP + "/?google=ok", 302);
+  }
+
+  const tok = req.headers.get("x-cnb") || "";
+  if (!tok || !Deno.env.get("KS_HASH") || (await sha(tok)) !== Deno.env.get("KS_HASH")) return json({ feil: "Feil passord" }, 401);
+
+  try {
+    const b = req.method === "POST" ? await req.json() : Object.fromEntries(url.searchParams);
+    const hva = b.hva || "status";
+    if (hva === "status") {
+      const g = await getJson("ks_google", null);
+      let shop = false; try { await shopToken(); shop = true; } catch { /* ikke koblet */ }
+      const imp = await getJson("ks_import", null);
+      return json({ importert: !!imp?.ferdig, gmail: g?.refresh ? g.epost : null, shopify: shop, ai: !!Deno.env.get("ANTHROPIC_API_KEY"), google_oppsett: !!Deno.env.get("GOOGLE_CLIENT_ID"), sist: Number(await getKv("ks_sist")) || null });
+    }
+    if (hva === "google_start") {
+      if (!Deno.env.get("GOOGLE_CLIENT_ID")) return json({ feil: "GOOGLE_CLIENT_ID mangler i Supabase." }, 400);
+      const state = crypto.randomUUID();
+      await setKv("ks_oauth_state", state);
+      const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      u.search = new URLSearchParams({ client_id: Deno.env.get("GOOGLE_CLIENT_ID")!, redirect_uri: SELF, response_type: "code", scope: "https://www.googleapis.com/auth/gmail.modify", access_type: "offline", prompt: "consent", login_hint: ADRESSE, state }).toString();
+      return json({ url: u.toString() });
+    }
+    if (hva === "saker") {
+      const saker: Record<string, Sak> = await getJson("ks_saker", {});
+      return json({ saker: Object.values(saker), sist: Number(await getKv("ks_sist")) || null });
+    }
+    if (hva === "hent") return json(await hent());
+    if (hva === "importer") return json(await importer(!!b.start));
+
+    const saker: Record<string, Sak> = await getJson("ks_saker", {});
+    const sak = saker[String(b.id)];
+    if (!sak) return json({ feil: "Fant ikke saken" }, 404);
+    if (hva === "oppdater") {
+      if (b.status && ["ny", "pågår", "ferdig"].includes(b.status)) sak.status = b.status;
+      if (typeof b.utkast === "string") sak.utkast = b.utkast.slice(0, 10000);
+      if (typeof b.mal === "string") sak.mal = b.mal;
+      if (b.notat) sak.notater.push(String(b.notat).slice(0, 2000));
+      if (b.type && TYPER.includes(b.type)) sak.type = b.type;
+    } else if (hva === "send") {
+      const tekst = String(b.tekst || "").trim();
+      if (!tekst) return json({ feil: "Svaret er tomt" }, 400);
+      const id = await send(sak, tekst);
+      sak.meldinger.push({ id, fra: "oss", navn: "Linn", tid: Date.now(), tekst });
+      sak.forsteSvar = sak.forsteSvar || Date.now();
+      sak.utkast = ""; sak.status = b.ferdig ? "ferdig" : "pågår"; sak.oppdatert = Date.now();
+    } else if (hva === "ordre") {
+      sak.ordre = await ordreFor(String(b.epost || sak.epost), String(b.nr || ""));
+    } else if (hva === "rabattkode") {
+      // 30 % på ett kjøp, kan brukes én gang, kan ikke kombineres med andre rabatter. Gyldig i 90 dager.
+      const kode = "CNB30-" + crypto.randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase();
+      const d = await shopify(`mutation($d:DiscountCodeBasicInput!){discountCodeBasicCreate(basicCodeDiscount:$d){codeDiscountNode{id} userErrors{field message}}}`, { d: {
+        title: `30 % til ${sak.kunde} (${sak.ordre?.nr || "kundeservice"})`, code: kode, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 90 * 864e5).toISOString(),
+        customerSelection: { all: true }, customerGets: { value: { percentage: 0.3 }, items: { all: true } },
+        usageLimit: 1, appliesOncePerCustomer: true, combinesWith: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: true },
+      } });
+      const feil = d.discountCodeBasicCreate?.userErrors || [];
+      if (feil.length) return json({ feil: "Shopify: " + feil.map((x: any) => x.message).join(", ") }, 400);
+      sak.notater.push(`Rabattkode ${kode} (30 %, ett kjøp, 90 dager) laget`);
+      sak.utkast = (sak.utkast || "").replace(/\{rabattkode\}|\[rabattkode\]/g, kode);
+      saker[sak.id] = sak; await setKv("ks_saker", JSON.stringify(saker));
+      return json({ sak, kode });
+    } else if (hva === "nytt_utkast") {
+      const v: any = await vurder(sak);
+      sak.utkast = v.utkast; sak.mal = v.mal; sak.type = v.type;
+    } else return json({ feil: "Ukjent handling" }, 400);
+    saker[sak.id] = sak;
+    await setKv("ks_saker", JSON.stringify(saker));
+    return json({ sak });
+  } catch (e) {
+    return json({ feil: String((e as Error).message || e) }, 500);
+  }
+});
