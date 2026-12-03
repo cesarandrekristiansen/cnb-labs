@@ -40,7 +40,7 @@ type Melding = { id: string; fra: "kunde" | "oss"; navn: string; tid: number; te
 type Sak = {
   id: string; kunde: string; epost: string; emne: string; type: string; status: "ny" | "pågår" | "ferdig";
   meldinger: Melding[]; notater: string[]; utkast: string; mal: string; aarsak: string | null;
-  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean; skjult?: boolean; sjekket?: number;
+  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean; skjult?: boolean; sjekket?: number; endret?: number;
 };
 const SIGNATUR = "Med vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com";
 const LOGO = "https://cesarnoirblix.com/cdn/shop/files/CNB_Logo_Sort_12e3ecc7-9f11-482f-b829-18d1738523c6.jpg?v=1787760087&width=160";
@@ -284,7 +284,24 @@ function kontaktskjemaNavn(sak: Sak) {
   const m = t.match(/(?:^|\n)\s*(?:Name|Navn):?\s*\n?\s*([^\n]{2,60})/i);
   if (m && !/^(Email|E-post|Phone|Telefon):?$/i.test(m[1].trim())) sak.kunde = m[1].trim();
 }
-async function lagre(saker: Record<string, Sak>) {
+// Henting og import tar ofte 30+ sekunder. Leser vi saker ved start og skriver alt tilbake etterpå,
+// forsvinner det Linn gjorde i mellomtiden. Derfor: les på nytt rett før lagring, og behold Linns
+// versjon av saker hun har endret etter at kjøringen startet (nye meldinger fra mailen tas med).
+async function lagre(saker: Record<string, Sak>, start = 0) {
+  if (start) {
+    const fersk: Record<string, Sak> = await getJson("ks_saker", {});
+    for (const [id, f] of Object.entries(fersk)) {
+      const v = saker[id];
+      if (!v) { saker[id] = f; continue; }
+      if ((f.endret || 0) > start) {
+        const kjente = new Set(f.meldinger.map((m) => m.id));
+        const nye = v.meldinger.filter((m) => !kjente.has(m.id));
+        if (nye.length) { f.meldinger = [...f.meldinger, ...nye].sort((a, b) => a.tid - b.tid); f.oppdatert = Math.max(f.oppdatert, v.oppdatert); }
+        if (!f.forsteSvar && v.forsteSvar) f.forsteSvar = v.forsteSvar;
+        saker[id] = f;
+      }
+    }
+  }
   Object.values(saker).forEach(kontaktskjemaNavn);
   // Ny signatur (Linn, 3. des): bytt ut den gamle i utkast som allerede er laget.
   Object.values(saker).forEach((sak) => { if (sak.utkast) sak.utkast = sak.utkast.replace(/Hilsen Linn\s*\n\s*CNB kundeservice\s*$/i, SIGNATUR); });
@@ -297,6 +314,15 @@ async function lagre(saker: Record<string, Sak>) {
   const alle = Object.values(saker).sort((a, b) => b.oppdatert - a.oppdatert).slice(0, 3000);
   await setKv("ks_saker", JSON.stringify(Object.fromEntries(alle.map((s) => [s.id, s]))));
   return alle;
+}
+// Lagre én sak: les resten på nytt rett før skriving, så vi ikke overskriver andre endringer.
+async function lagreEn(sak: Sak) {
+  sak.endret = Date.now();
+  const fersk: Record<string, Sak> = await getJson("ks_saker", {});
+  const f = fersk[sak.id];
+  if (f) { const kjente = new Set(sak.meldinger.map((m) => m.id)); const nye = f.meldinger.filter((m) => !kjente.has(m.id)); if (nye.length) sak.meldinger = [...sak.meldinger, ...nye].sort((a, b) => a.tid - b.tid); }
+  fersk[sak.id] = sak;
+  await setKv("ks_saker", JSON.stringify(fersk));
 }
 const grunnSok = (g: any) => `${g.filter || ""} -in:spam -in:trash -in:chats -in:drafts`.trim();
 
@@ -316,16 +342,18 @@ async function svartIEgenTraad(sak: Sak) {
   return true;
 }
 async function sjekkSvar(maks: number) {
+  const t0 = Date.now();
   const saker: Record<string, Sak> = await getJson("ks_saker", {});
   const aapne = Object.values(saker).filter((x) => x.status !== "ferdig" && !x.skjult && !x.forsteSvar && (!x.sjekket || Date.now() - x.sjekket > 12 * 36e5)).slice(0, maks);
   let funnet = 0;
   for (const sak of aapne) { try { if (await svartIEgenTraad(sak)) funnet++; } catch { /* prøv igjen neste gang */ } }
-  const alle = await lagre(saker);
+  const alle = await lagre(saker, t0);
   return { sjekket: aapne.length, funnet, saker: alle };
 }
 
 // Nye og oppdaterte mailer siste 7 dager (også arkiverte og svar vi har sendt).
 async function hent() {
+  const t0 = Date.now();
   const saker: Record<string, Sak> = await getJson("ks_saker", {});
   const g = await getJson("ks_google", {});
   const min = (g.epost || ADRESSE).toLowerCase();
@@ -336,13 +364,14 @@ async function hent() {
   for (const sak of Object.values(saker).filter((x) => x.status !== "ferdig" && !x.skjult && !x.forsteSvar && (!x.sjekket || Date.now() - x.sjekket > 12 * 36e5)).slice(0, 5)) {
     try { await svartIEgenTraad(sak); } catch { /* prøv igjen neste gang */ }
   }
-  const alle = await lagre(saker);
+  const alle = await lagre(saker, t0);
   await setKv("ks_sist", String(Date.now()));
   return { nye: ctx.nye, saker: alle };
 }
 
 // Henter ALLE gamle saker, 25 tråder per kall. Siden kaller igjen til «ferdig» er true.
 async function importer(start: boolean) {
+  const t0 = Date.now();
   const saker: Record<string, Sak> = await getJson("ks_saker", {});
   const g = await getJson("ks_google", {});
   const min = (g.epost || ADRESSE).toLowerCase();
@@ -353,7 +382,7 @@ async function importer(start: boolean) {
   for (const t of list.threads || []) await behandle(t, saker, min, ctx, true);
   const ny = { side: list.nextPageToken || "", antall: st.antall + (list.threads || []).length, ferdig: !list.nextPageToken, anslag: list.resultSizeEstimate };
   await setKv("ks_import", JSON.stringify(ny));
-  const alle = await lagre(saker);
+  const alle = await lagre(saker, t0);
   return { ...ny, saker: alle };
 }
 
@@ -465,14 +494,13 @@ Deno.serve(async (req) => {
       if (feil.length) return json({ feil: "Shopify: " + feil.map((x: any) => x.message).join(", ") }, 400);
       sak.notater.push(`Rabattkode ${kode} (30 %, ett kjøp, 90 dager) laget`);
       sak.utkast = (sak.utkast || "").replace(/\{rabattkode\}|\[rabattkode\]/g, kode);
-      saker[sak.id] = sak; await setKv("ks_saker", JSON.stringify(saker));
+      await lagreEn(sak);
       return json({ sak, kode });
     } else if (hva === "nytt_utkast") {
       const v: any = await vurder(sak);
       sak.utkast = v.utkast; sak.mal = v.mal; sak.type = v.type;
     } else return json({ feil: "Ukjent handling" }, 400);
-    saker[sak.id] = sak;
-    await setKv("ks_saker", JSON.stringify(saker));
+    await lagreEn(sak);
     return json({ sak });
   } catch (e) {
     return json({ feil: String((e as Error).message || e) }, 500);
