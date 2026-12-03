@@ -163,12 +163,13 @@ const VILKAR = `Fakta om CNB (klesmerke, nettbutikk cesarnoirblix.com). Bruk bar
 - Kunder som har ventet lenge (forsinket eller forhåndsbestilt vare) og vil ha pengene tilbake: bruk malen «venter30». Tilby en rabattkode på 30 % på ett kjøp hvis de beholder bestillingen, men si tydelig at de får pengene tilbake hvis de heller vil det. Skriv koden som {rabattkode}, Linn lager den med en knapp.`;
 
 function regelSortering(tekst: string) {
-  const t = tekst.toLowerCase();
+  // «Landskode» står i alle mailer fra kontaktskjemaet, og ga før feil type «rabatt».
+  const t = tekst.toLowerCase().replace(/landskode/g, "");
   const type = /skadet|ødelagt|hull|defekt|løs søm|feil vare|feil størrelse sendt/.test(t) ? "skadet"
     : /bytt|bytte|annen størrelse|større|mindre str/.test(t) ? "bytte"
     : /retur|angre|refus|pengene tilbake/.test(t) ? "retur"
     : /hvor er|sporing|ikke fått|ikke mottatt|levering|pakken/.test(t) ? "pakke"
-    : /rabatt|kode|student/.test(t) ? "rabatt"
+    : /rabatt|\brabattkode|\bkoden\b|\bkode\b|student|discount/.test(t) ? "rabatt"
     : /endre|avbestill|kanseller|adresse/.test(t) ? "bestilling"
     : /størrelse|passer|lager|kommer .* tilbake/.test(t) ? "foer_kjop" : "annet";
   const kortTakk = t.replace(/[^a-zæøå ]/g, "").trim().split(/\s+/).length <= 6 && /^(tusen )?takk|^ok|^supert|^flott|^perfekt/.test(t.trim());
@@ -283,6 +284,12 @@ function kontaktskjemaNavn(sak: Sak) {
 }
 async function lagre(saker: Record<string, Sak>) {
   Object.values(saker).forEach(kontaktskjemaNavn);
+  // Rett opp saker som fikk «rabatt» bare fordi kontaktskjemaet skriver «Landskode».
+  Object.values(saker).forEach((sak) => {
+    if (sak.type !== "rabatt") return;
+    const tekst = sak.emne + "\n" + sak.meldinger.filter((x) => x.fra === "kunde").map((x) => x.tekst).join("\n");
+    if (!/rabatt|kode(?!:)|student|discount/i.test(tekst.replace(/landskode/gi, ""))) sak.type = regelSortering(tekst).type;
+  });
   const alle = Object.values(saker).sort((a, b) => b.oppdatert - a.oppdatert).slice(0, 3000);
   await setKv("ks_saker", JSON.stringify(Object.fromEntries(alle.map((s) => [s.id, s]))));
   return alle;
