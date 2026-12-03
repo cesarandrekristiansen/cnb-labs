@@ -92,6 +92,40 @@ async function kampanjer(dager: number) {
   }).filter((r: any) => r.brukt > 0 || r.status === "Active");
   return { fra: dag(dager - 1), til: dag(0), hentet: new Date().toISOString(), kampanjer: rows };
 }
+// ---- Meta (Marketing API). Nøkkel: Supabase-secret META_TOKEN (systembruker «CNB Annonser» i bedriften CNB). ----
+// Meta lærer for seg selv: egen null-grense (4,9, fordi Meta-partneren tar 10 % av fullpris), egne vinnere og tapere.
+// Appen lager aldri Meta-annonser. Den leser tall og kan skru kampanjer av/på når du trykker.
+const META_API = "https://graph.facebook.com/v21.0";
+const META_KONTO = "act_2853983974974019"; // annonsekonto «CNB» i bedriften CNB (1783133149568062)
+const META_BE = 4.9;
+async function meta(path: string, params: Record<string, string> = {}, post?: Record<string, string>) {
+  const token = Deno.env.get("META_TOKEN");
+  if (!token) throw new Error("Meta er ikke koblet til (mangler META_TOKEN i Supabase)");
+  const u = new URL(META_API + path);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  const r = await fetch(u, { method: post ? "POST" : "GET", headers: { Authorization: `Bearer ${token}`, ...(post ? { "content-type": "application/x-www-form-urlencoded" } : {}) }, body: post ? new URLSearchParams(post) : undefined });
+  const j = await r.json();
+  if (j.error) throw new Error(`Meta: ${j.error.message}`);
+  return j;
+}
+const metaKjop = (arr: any[] | undefined) => { const a = (arr || []).find((x: any) => /^(purchase|offsite_conversion\.fb_pixel_purchase|omni_purchase)$/.test(x.action_type)); return a ? Number(a.value) : 0; };
+async function metaKampanjer(dager: number) {
+  const [ins, kamp] = await Promise.all([
+    meta(`/${META_KONTO}/insights`, { level: "campaign", fields: "campaign_id,campaign_name,spend,actions,action_values,impressions,clicks,cpm,ctr", time_range: JSON.stringify({ since: dag(dager - 1), until: dag(0) }), limit: "200" }),
+    meta(`/${META_KONTO}/campaigns`, { fields: "id,name,status,effective_status,daily_budget,created_time", limit: "200" }),
+  ]);
+  const info: Record<string, any> = {}; for (const c of kamp.data || []) info[c.id] = c;
+  const sett = new Set<string>();
+  const rows = (ins.data || []).map((x: any) => {
+    const c = info[x.campaign_id] || {}; sett.add(x.campaign_id);
+    const brukt = Number(x.spend || 0), kjop = metaKjop(x.actions), verdi = metaKjop(x.action_values);
+    const roas = brukt ? Math.round((verdi / brukt) * 100) / 100 : 0;
+    return { id: x.campaign_id, plattform: "Meta", navn: x.campaign_name, status: c.effective_status === "ACTIVE" ? "Active" : "Paused", budsjett: c.daily_budget ? Number(c.daily_budget) / 100 : null, brukt, kjop, roas, cpm: Number(x.cpm || 0), visninger: Number(x.impressions || 0), klikk: Number(x.clicks || 0), ctr: (Number(x.ctr || 0)).toFixed(2) + "%", laget: c.created_time || null, produkt: produkt(x.campaign_name), be: META_BE, fortjeneste: Math.round(verdi / META_BE - brukt) };
+  });
+  for (const c of kamp.data || []) if (!sett.has(c.id) && c.effective_status === "ACTIVE") rows.push({ id: c.id, plattform: "Meta", navn: c.name, status: "Active", budsjett: c.daily_budget ? Number(c.daily_budget) / 100 : null, brukt: 0, kjop: 0, roas: 0, laget: c.created_time, produkt: produkt(c.name), be: META_BE, fortjeneste: 0 });
+  return rows;
+}
+
 async function malAnnonse(gid: string) {
   const d = await tt("/smart_plus/ad/get/", { advertiser_id: ADV, page_size: 20, filtering: { adgroup_ids: [gid] } });
   return (d.list || []).find((x: any) => x.operation_status === "ENABLE") || (d.list || [])[0] || null;
@@ -407,11 +441,16 @@ Deno.serve(async (req) => {
     const b = req.method === "POST" ? await req.json() : Object.fromEntries(url.searchParams);
     const hva = b.hva || "tall";
     if (hva === "status") return json({ tiktok: !!(await getKv("tiktok_token")) });
-    if (hva === "tall") return json(await kampanjer(Math.min(Math.max(Number(b.dager) || 7, 1), 30)));
+    if (hva === "tall") {
+      const d = Math.min(Math.max(Number(b.dager) || 7, 1), 30);
+      const [t, m] = await Promise.all([kampanjer(d), metaKampanjer(d).then((k) => ({ k }), (e) => ({ feil: String((e as Error).message || e) }))]);
+      return json({ ...t, meta: (m as any).k || null, meta_feil: (m as any).feil || null });
+    }
     if (hva === "av" || hva === "pa") {
       const id = String(b.id);
-      await tt("/smart_plus/campaign/status/update/", null, { advertiser_id: ADV, campaign_ids: [id], operation_status: hva === "av" ? "DISABLE" : "ENABLE" });
-      await logg(hva === "av" ? "Skrudd av" : "Skrudd på", { id, navn: b.navn, av: "knapp i appen" });
+      if (b.plattform === "Meta") await meta(`/${id}`, {}, { status: hva === "av" ? "PAUSED" : "ACTIVE" });
+      else await tt("/smart_plus/campaign/status/update/", null, { advertiser_id: ADV, campaign_ids: [id], operation_status: hva === "av" ? "DISABLE" : "ENABLE" });
+      await logg(hva === "av" ? "Skrudd av" : "Skrudd på", { id, navn: b.navn, plattform: b.plattform === "Meta" ? "Meta" : "TikTok", av: "knapp i appen" });
       return json({ ok: true });
     }
     if (hva === "budsjett") return json({ ok: true, ...(await okBudsjett(String(b.id), "knapp i appen")) });

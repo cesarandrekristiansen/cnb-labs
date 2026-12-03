@@ -131,11 +131,12 @@ function dom(c) {
 }
 
 function knapper(c) {
-  if (c.plattform !== 'TikTok' || !c.id || !TOK) return '';
+  if (!c.id || !TOK) return '';
+  const pl = esc(c.plattform);
   const on = /active/i.test(c.status || '');
   let h = `<span class="acts">`;
-  h += on ? `<button class="act red" data-a="av" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">Skru av</button>` : `<button class="act" data-a="pa" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">Skru på</button>`;
-  if (on && c.budsjett) h += `<button class="act" data-a="budsjett" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">+20 % budsjett (${kr(c.budsjett)} → ${kr(Math.round(c.budsjett * 1.2))})</button>`;
+  h += on ? `<button class="act red" data-a="av" data-p="${pl}" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">Skru av</button>` : `<button class="act" data-a="pa" data-p="${pl}" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">Skru på</button>`;
+  if (on && c.budsjett && c.plattform === 'TikTok') h += `<button class="act" data-a="budsjett" data-id="${esc(c.id)}" data-n="${esc(c.navn)}" type="button">+20 % budsjett (${kr(c.budsjett)} → ${kr(Math.round(c.budsjett * 1.2))})</button>`;
   return h + `</span>`;
 }
 function renderAuto() {
@@ -371,7 +372,7 @@ document.addEventListener('click', async (ev) => {
       for (const c of K) await kall({hva: 'budsjett', id: c.id});
       NOTE = {t: `Ferdig: +20 % budsjett på ${K.length} kampanje(r).`};
     } else {
-      const j = await kall({hva: b.dataset.a, id: b.dataset.id, navn: b.dataset.n});
+      const j = await kall({hva: b.dataset.a, id: b.dataset.id, navn: b.dataset.n, plattform: b.dataset.p || 'TikTok'});
       NOTE = {t: b.dataset.a === 'av' ? `Skrudd av: ${b.dataset.n}` : b.dataset.a === 'pa' ? `Skrudd på: ${b.dataset.n}` : `Budsjett økt: ${b.dataset.n} (${kr(j.fra)} → ${kr(j.til)} per dag)`};
     }
   } catch (e) { NOTE = {t: 'Det gikk ikke: ' + e.message, bad: true}; }
@@ -400,9 +401,9 @@ function render() {
     ['Igjen etter alt', kr(igjen), 'etter mva, varer, frakt, gebyr og annonser'],
   ].map(([l, v2, sub]) => `<div class="card"><p class="k-l">${l}</p><div class="k-v ${l === 'Igjen etter alt' ? (igjen >= 0 ? 'good' : 'bad') : ''}">${v2}</div><div class="k-s">${sub}</div></div>`).join('');
   // kampanjer
-  const base = (B.kamp7 || []).filter((c) => !(LIVE && c.plattform === 'TikTok'));
-  const v7 = {}; for (const c of (LIVE7 ? LIVE7.kampanjer : [])) v7[c.id] = c;
-  const K = base.concat(LIVE ? LIVE.kampanjer : []).map((c) => ({...c, d: dom(c.id && v7[c.id] ? {...c, brukt: v7[c.id].brukt, kjop: v7[c.id].kjop, roas: v7[c.id].roas} : (c.id ? {...c, brukt: 0, kjop: 0, roas: 0} : c))}));
+  const base = (B.kamp7 || []).filter((c) => !(LIVE && c.plattform === 'TikTok') && !(LIVE && LIVE.meta && c.plattform === 'Meta'));
+  const v7 = {}; for (const c of (LIVE7 ? LIVE7.kampanjer.concat(LIVE7.meta || []) : [])) v7[c.id] = c;
+  const K = base.concat(LIVE ? LIVE.kampanjer.concat(LIVE.meta || []) : []).map((c) => ({...c, d: dom(c.id && v7[c.id] ? {...c, brukt: v7[c.id].brukt, kjop: v7[c.id].kjop, roas: v7[c.id].roas} : (c.id ? {...c, brukt: 0, kjop: 0, roas: 0} : c))}));
   const per = LIVE ? `TikTok: ${LIVE.fra} – ${LIVE.til}, hentet live kl. ${new Date(LIVE.hentet).toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit'})}` : (B.kamp7_periode ? `${B.kamp7_periode.fra} – ${B.kamp7_periode.til}` : 'siste 7 dager');
   const ask = K.filter((c) => c.d.ask), av = K.filter((c) => c.d.auto);
   document.getElementById('venter').innerHTML = `<h2>Venter på deg</h2>` + (ask.length ? `<p class="hint">Dette gjør jeg ikke uten at du sier ja.</p>` + ask.map((c, i) => `<div class="row"><span class="n">${i + 1}. ${esc(c.plattform)} · ${esc(c.navn)}</span><span class="badge good">Skaler</span><span class="why">${esc(c.d.why)}</span></div>`).join('') + (ask.some((c) => c.id && c.budsjett) ? `<div class="acts"><button class="act" data-a="alle" type="button">Godkjenn alle (+20 % budsjett)</button></div>` : `<div class="ask">Vil du godkjenne? Skriv til Claude: <code>godkjenn ${ask.map((c, i) => i + 1).join(', ')}</code></div>`) : `<p class="empty">Ingenting akkurat nå. Når en kampanje er klar for mer budsjett, dukker den opp her.</p>`);
@@ -410,14 +411,14 @@ function render() {
   const alle = K.filter((c) => c.d.k !== 'Av' || c.brukt > 0).sort((a, b) => (order[a.d.k] - order[b.d.k]) || (b.brukt - a.brukt));
   const rows = alle.filter((c) => c.d.k !== 'Av'), avRows = alle.filter((c) => c.d.k === 'Av');
   const rad = (c) => `<div class="row"><span class="n"><span class="chip">${esc(c.plattform)}</span>${esc(c.navn)}</span><span class="badge ${c.d.cls}">${esc(c.d.k)}</span><span class="nums"><span>Brukt <b>${kr(c.brukt)}</b></span><span>Kjøp <b>${nf(c.kjop)}</b></span><span>ROAS <b>${dec(c.roas, 2)}</b></span>${c.fortjeneste != null ? `<span>Fortjeneste <b class="${c.fortjeneste >= 0 ? 'good' : 'bad'}">${kr(c.fortjeneste)}</b></span>` : ''}</span>${knapper(c)}</div>`;
-  document.getElementById('kamp').innerHTML = `<h2>Kampanjer</h2>${NOTE ? `<p class="note ${NOTE.bad ? 'bad' : ''}">${esc(NOTE.t)}</p>` : ''}${LIVEERR ? `<p class="note bad">${esc(LIVEERR)}</p>` : ''}<p class="hint">${esc(per)}. Tallene viser valgt periode. Dommen (Skru av, Skaler osv.) bygger alltid på siste 7 dager, akkurat som autopiloten. ROAS er det TikTok selv måler. Grensen for å tjene penger er ${dec(BE.TikTok)} på TikTok og ${dec(BE.Meta)} på Meta.</p>` +
+  document.getElementById('kamp').innerHTML = `<h2>Kampanjer</h2>${NOTE ? `<p class="note ${NOTE.bad ? 'bad' : ''}">${esc(NOTE.t)}</p>` : ''}${LIVEERR ? `<p class="note bad">${esc(LIVEERR)}</p>` : ''}${LIVE && LIVE.meta_feil ? `<p class="note">${esc(LIVE.meta_feil)}</p>` : ''}<p class="hint">${esc(per)}. Tallene viser valgt periode. Dommen (Skru av, Skaler osv.) bygger alltid på siste 7 dager, akkurat som autopiloten. ROAS er det TikTok selv måler. Grensen for å tjene penger er ${dec(BE.TikTok)} på TikTok og ${dec(BE.Meta)} på Meta.</p>` +
     (rows.length ? rows.map((c) => `<div class="row"><span class="n"><span class="chip">${esc(c.plattform)}</span>${esc(c.navn)}</span><span class="badge ${c.d.cls}">${esc(c.d.k)}</span>
       <span class="nums"><span>Brukt <b>${kr(c.brukt)}</b></span><span>Kjøp <b>${nf(c.kjop)}</b></span><span>ROAS <b>${dec(c.roas, 2)}</b></span><span>Per kjøp <b>${c.kjop ? kr(c.brukt / c.kjop) : '—'}</b></span>${c.fortjeneste != null ? `<span>Fortjeneste <b class="${c.fortjeneste >= 0 ? 'good' : 'bad'}">${kr(c.fortjeneste)}</b></span>` : ''}${c.ctr ? `<span>Klikk <b>${esc(c.ctr)}</b></span>` : ''}${c.budsjett ? `<span>Budsjett <b>${kr(c.budsjett)}/dag</b></span>` : ''}</span>
       <span class="why">${esc(c.d.why)}</span>${knapper(c)}</div>`).join('') : '<p class="empty">Ingen kampanjer står på.</p>') + (avRows.length ? `<details class="av"><summary>Står av (${avRows.length})</summary>${avRows.map(rad).join('')}</details>` : '');
   if (!NYE) initNye();
   renderLand(); renderSporing(); visTab();
   const ventTall = ask.length + (PLAN && PLAN.status === 'venter' ? 1 : 0); const ob = document.querySelector('#tabs [data-t="oversikt"]'); if (ob) ob.innerHTML = 'Oversikt' + (ventTall ? `<span class="tall">${ventTall}</span>` : '');
-  const T = LOGG.map((l) => ({plattform: 'TikTok', navn: (l.detaljer && (l.detaljer.navn || l.detaljer.id)) || '', hva: l.hva, tid: new Date(l.tid).toLocaleString('nb-NO', {dateStyle: 'short', timeStyle: 'short'}), hvorfor: l.detaljer && l.detaljer.fra ? `${kr(l.detaljer.fra)} → ${kr(l.detaljer.til)} per dag` : (l.detaljer && l.detaljer.av) || ''})).concat(B.tiltak || []);
+  const T = LOGG.map((l) => ({plattform: (l.detaljer && l.detaljer.plattform) || 'TikTok', navn: (l.detaljer && (l.detaljer.navn || l.detaljer.id)) || '', hva: l.hva, tid: new Date(l.tid).toLocaleString('nb-NO', {dateStyle: 'short', timeStyle: 'short'}), hvorfor: l.detaljer && l.detaljer.fra ? `${kr(l.detaljer.fra)} → ${kr(l.detaljer.til)} per dag` : (l.detaljer && l.detaljer.av) || ''})).concat(B.tiltak || []);
   document.getElementById('logg').innerHTML = `<h2>Hva som har skjedd</h2>` + (T.length ? T.slice(0, 10).map((t) => `<div class="row"><span class="n"><span class="chip">${esc(t.plattform)}</span>${esc(t.navn)}</span><span class="badge bad">${esc(t.hva)}</span><span class="why">${esc(t.tid)} · ${esc(t.hvorfor)}</span></div>`).join('') : `<p class="empty">Ingenting er skrudd av ennå.${av.length ? ' ' + av.length + ' kampanje(r) står på lista og skrus av ved neste sjekk.' : ''}</p>`);
   document.getElementById('regler').innerHTML = `<h2>Reglene</h2><ul class="rules">
     <li>En kampanje får bruke ${kr(MIN_TEST)} før den vurderes.</li>
@@ -425,7 +426,7 @@ function render() {
     <li><b>Skrus av automatisk</b> hvis den har brukt ${kr(AV_UTEN_SALG)} uten kjøp, ROAS er under halvparten av grensen etter ${kr(1000)}, eller ROAS er under null-grensen etter ${kr(1500)} (siste 7 dager).</li>
     <li><b>Mer budsjett</b> foreslås når ROAS er over ${dec(SKALER)} × grensen og den har minst 3 kjøp. Maks +20 % om gangen. Det skjer bare når du sier ja.</li>
     <li>Nye annonser går aldri live før du har sagt «publiser».</li>
-    <li>TikTok-tallene hentes live fra TikTok hver gang du åpner appen. Knappene virker med en gang.</li><li>Meta sjekkes flere ganger om dagen når PC-en er på.</li></ul>`;
+    <li>TikTok-tallene hentes live fra TikTok hver gang du åpner appen. Knappene virker med en gang.</li><li>Meta-tallene hentes også live når Meta er koblet til. Meta har egen null-grense (4,9) og lærer for seg selv. Appen lager aldri Meta-annonser.</li></ul>`;
 }
 let TAB = 'oversikt'; try { TAB = localStorage.getItem('cnbads_tab') || 'oversikt'; } catch (e) {}
 function visTab() {
