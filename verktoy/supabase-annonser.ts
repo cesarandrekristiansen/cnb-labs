@@ -94,7 +94,7 @@ async function kampanjer(dager: number) {
 }
 // ---- Meta (Marketing API). Nøkkel: Supabase-secret META_TOKEN (systembruker «CNB Annonser» i bedriften CNB). ----
 // Meta lærer for seg selv: egen null-grense (4,9, fordi Meta-partneren tar 10 % av fullpris), egne vinnere og tapere.
-// Appen lager aldri Meta-annonser. Den leser tall og kan skru kampanjer av/på når du trykker.
+// Appen lager Meta-annonser bare når du godkjenner en plan, og autopiloten skrur bare av Meta-tester appen selv har laget.
 const META_API = "https://graph.facebook.com/v21.0";
 const META_KONTO = "act_2853983974974019"; // annonsekonto «CNB» i bedriften CNB (1783133149568062)
 const META_BE = 4.9;
@@ -125,6 +125,66 @@ async function metaKampanjer(dager: number) {
   for (const c of kamp.data || []) if (!sett.has(c.id) && c.effective_status === "ACTIVE") rows.push({ id: c.id, plattform: "Meta", navn: c.name, status: "Active", budsjett: c.daily_budget ? Number(c.daily_budget) / 100 : null, brukt: 0, kjop: 0, roas: 0, laget: c.created_time, produkt: produkt(c.name), be: META_BE, fortjeneste: 0 });
   return rows;
 }
+
+// ---- Meta: lage annonser (samme flyt som TikTok: last opp video → plan → du godkjenner → går live) ----
+// Oppsettet (piksel, Facebook-side, Instagram-konto, lenke) kopieres fra Meta-annonsene som finnes, så nye annonser ligner det som virker.
+async function metaMal() {
+  const ads = await meta(`/${META_KONTO}/ads`, { fields: "name,effective_status,adset{promoted_object},creative{object_story_spec,instagram_user_id,actor_id}", limit: "100" });
+  const liste = ads.data || [];
+  const harPiksel = (x: any) => !!x.adset?.promoted_object?.pixel_id;
+  const a = liste.find((x: any) => x.effective_status === "ACTIVE" && harPiksel(x)) || liste.find(harPiksel) || liste[0];
+  const oss = a?.creative?.object_story_spec || {};
+  let pixel_id = a?.adset?.promoted_object?.pixel_id || null;
+  if (!pixel_id) pixel_id = (await meta(`/${META_KONTO}/adspixels`, { fields: "id,name" })).data?.[0]?.id || null;
+  const page_id = oss.page_id || a?.creative?.actor_id || null;
+  const instagram_user_id = oss.instagram_user_id || a?.creative?.instagram_user_id || null;
+  const lenke = oss.video_data?.call_to_action?.value?.link || oss.link_data?.link || "https://cesarnoirblix.com/";
+  if (!page_id || !pixel_id) throw new Error("Fant ikke Facebook-side eller piksel i Meta-annonsene som finnes.");
+  return { page_id, instagram_user_id, pixel_id, lenke, fra: a?.name || "" };
+}
+// Grupper (målgrupper) vi kan teste på Meta. Egne resultater, egen null-grense (4,9). Ingenting hentes fra TikTok.
+const META_POOL: any[] = [
+  { navn: "Norge · menn 18–24", land: "NO", alder: [18, 24], kjonn: [1], auto: false, hvorfor: "Hovedmålgruppen.", fast: true },
+  { navn: "Norge · menn 25–34", land: "NO", alder: [25, 34], kjonn: [1], auto: false, hvorfor: "Eldre kjøpere har ofte mer penger.", fast: true },
+  { navn: "Norge · Meta velger", land: "NO", alder: [18, 65], kjonn: null, auto: true, hvorfor: "Meta finner selv folk som kjøper (Advantage+ målgruppe).", fast: true },
+  { navn: "Norge · kvinner 18–34 (gave)", land: "NO", alder: [18, 34], kjonn: [2], auto: false, hvorfor: "Kjøper de til kjæresten?", fast: true },
+  { navn: "Sverige · Meta velger", land: "SE", alder: [18, 65], kjonn: null, auto: true, hvorfor: "Naboland, lik smak.", fast: true },
+  { navn: "Danmark · Meta velger", land: "DK", alder: [18, 65], kjonn: null, auto: true, hvorfor: "Naboland, lik smak.", fast: true },
+  { navn: "Norge · menn 18–34", land: "NO", alder: [18, 34], kjonn: [1], auto: false, hvorfor: "Nytt: bred gruppe med mer rom for Meta å finne kjøpere." },
+];
+const metaTargeting = (c: any) => {
+  const t: any = { geo_locations: { countries: [c.land] }, age_min: c.alder[0], age_max: c.alder[1], targeting_automation: { advantage_audience: c.auto ? 1 : 0 } };
+  if (c.kjonn) t.genders = c.kjonn;
+  return t;
+};
+// Meta-tester laget av appen, per gruppe-navn (uten dato), hele levetiden.
+async function metaTestResultater() {
+  const kid = await getKv("meta_test_kampanje");
+  const R: Record<string, any> = {};
+  if (!kid) return { kid: null, R };
+  const [ins, sets] = await Promise.all([
+    meta(`/${kid}/insights`, { level: "adset", fields: "adset_id,adset_name,spend,actions,action_values", date_preset: "maximum", limit: "200" }).catch(() => ({ data: [] })),
+    meta(`/${kid}/adsets`, { fields: "id,name,effective_status,daily_budget", limit: "200" }).catch(() => ({ data: [] })),
+  ]);
+  const st: Record<string, any> = {}; for (const s of sets.data || []) st[s.id] = s;
+  for (const x of ins.data || []) {
+    const navn = String(x.adset_name || "").split(" · ").slice(1).join(" · "); if (!navn) continue;
+    const o = R[navn] ||= { brukt: 0, verdi: 0, kjop: 0, pa: [] as any[] };
+    o.brukt += Number(x.spend || 0); o.verdi += metaKjop(x.action_values); o.kjop += metaKjop(x.actions);
+    const s = st[x.adset_id]; if (s && s.effective_status === "ACTIVE") o.pa.push({ id: x.adset_id, budsjett: Number(s.daily_budget || 0) / 100 });
+  }
+  return { kid, R, sets: sets.data || [] };
+}
+const metaDom = (r: any) => {
+  if (!r || r.brukt < 300) return { status: "ny", tekst: r ? `Lite data ennå (${Math.round(r.brukt)} kr brukt).` : "Ikke testet på Meta før." };
+  const roas = r.verdi / r.brukt, fort = Math.round(r.verdi / META_BE - r.brukt);
+  const t = `Før på Meta: ${Math.round(r.brukt)} kr brukt, ${r.kjop} kjøp, ROAS ${roas.toFixed(1)}, fortjeneste ${fort} kr.`;
+  if ((r.brukt >= 450 && !r.kjop) || (r.brukt >= 1000 && roas < 0.5 * META_BE) || (r.brukt >= 1500 && roas < META_BE)) return { status: "taper", tekst: t };
+  if (roas >= META_BE && r.kjop >= 2) return { status: "vinner", tekst: t };
+  return { status: "usikker", tekst: t };
+};
+// Ingen Advantage+ kreative tillegg (Meta skal ikke endre videoene eller tekstene våre).
+const META_UTEN_AUTO = JSON.stringify({ creative_features_spec: { standard_enhancements: { enroll_status: "OPT_OUT" } } });
 
 async function malAnnonse(gid: string) {
   const d = await tt("/smart_plus/ad/get/", { advertiser_id: ADV, page_size: 20, filtering: { adgroup_ids: [gid] } });
@@ -193,6 +253,7 @@ const LAERDOMMER = [
   { dato: "2026-12-03", plattform: "tiktok", feil: "Testen 1.–2. des brukte ca. 2 270 kr nesten bare på varianter TikTok laget selv (musikkbytte, AI-video, karuseller, POV/sticker), 0 kjøp. Kopierte grupper tok med variantene.", regel: "Bare våre egne videoer brukes. Varianter avvises når planen lages, når den godkjennes, og sjekkes i TikTok etter publisering. Grupper der varianter bruker 200 kr uten kjøp skrus av." },
   { dato: "2026-12-03", plattform: "tiktok", feil: "Ca. 991 kr ble brukt på peacoat-videoer før peacoaten var i salg.", regel: "Videoer av varer som ikke er i salg brukes ikke (liste: ikke_i_salg, nå peacoat)." },
   { dato: "2026-12-03", plattform: "tiktok", feil: "8 grupper à 250–300 kr/dag ga hver gruppe for lite data. CPM ca. 14 kr og nesten ingen kjøp.", regel: "Testplaner har maks 3 grupper og minst 500 kr/dag per gruppe." },
+  { dato: "2026-12-03", plattform: "meta", feil: "Starter Meta-tester med det vi lærte på TikTok.", regel: "Maks 3 grupper, minst 500 kr/dag hver, ingen målpris, ingen Advantage+ kreative tillegg, bare egne videoer. Autopiloten skrur av Meta-tester som taper, med Metas egne tall." },
   { dato: "2026-12-02", plattform: "alle", feil: "Fare for å blande TikTok- og Meta-tall.", regel: "TikTok-tall styrer bare TikTok, Meta-tall styrer bare Meta: egne vinnere, målgrupper og null-grense (TikTok ca. 3,2, Meta ca. 4,9)." },
 ];
 async function laerdommer(plattform?: string) {
@@ -274,6 +335,27 @@ async function autopilot(av: string) {
       }
     }
   } catch (e) { await logg("Variant-sjekk feilet", { feil: String((e as Error).message || e).slice(0, 200) }); }
+  // Meta-tester laget av appen: samme regler som TikTok-testene, men med Metas egne tall og null-grense (4,9).
+  // Bare grupper i «CNB Meta Test (app)». Andre Meta-kampanjer rører autopiloten ikke.
+  try {
+    const mk = await getKv("meta_test_kampanje");
+    if (mk && Deno.env.get("META_TOKEN")) {
+      const [ins, sets] = await Promise.all([
+        meta(`/${mk}/insights`, { level: "adset", fields: "adset_id,adset_name,spend,actions,action_values", time_range: JSON.stringify({ since: dag(6), until: dag(0) }), limit: "200" }),
+        meta(`/${mk}/adsets`, { fields: "id,effective_status", limit: "200" }),
+      ]);
+      const aktive = new Set((sets.data || []).filter((x: any) => x.effective_status === "ACTIVE").map((x: any) => x.id));
+      for (const x of ins.data || []) {
+        if (!aktive.has(x.adset_id)) continue;
+        const br = Number(x.spend || 0), kj = metaKjop(x.actions), ro = br ? metaKjop(x.action_values) / br : 0;
+        let hv = "";
+        if (br >= 450 && !kj) hv = `${Math.round(br)} kr brukt uten kjøp`;
+        else if (br >= 1000 && ro < META_BE * 0.5) hv = `ROAS ${ro.toFixed(2)} er under halvparten av grensen ${META_BE}`;
+        else if (br >= 1500 && ro < META_BE) hv = `ROAS ${ro.toFixed(2)} er under null-grensen ${META_BE} etter ${Math.round(br)} kr`;
+        if (hv) { await meta(`/${x.adset_id}`, {}, { status: "PAUSED" }); await logg("Test skrudd av", { id: x.adset_id, navn: x.adset_name, hvorfor: hv, plattform: "Meta", av }); ut.push(`Meta-test skrudd av: ${x.adset_name}`); }
+      }
+    }
+  } catch (e) { await logg("Meta-sjekk feilet", { feil: String((e as Error).message || e).slice(0, 200) }); }
   // Én gang per dag: lagre gårsdagens (og siste 7 dagers) resultater per annonse i databasen, så ingenting glemmes.
   const idag = dag(0);
   if ((await getKv("snap_dag")) !== idag) { try { const n = await snapshot(dag(7), dag(1)); await setKv("snap_dag", idag); ut.push(`Lagret ${n} resultat-rader`); } catch (e) { await logg("Lagring av resultater feilet", { feil: String((e as Error).message || e) }); } }
@@ -542,7 +624,7 @@ ${html}`;
       const tidligere = (ma?.ad_text_list || []).map((x: any) => x.ad_text);
       const tagg = JSON.parse((await getKv("tagger")) || "{}");
       const vidInfo = (b.videoer || []).map((v: any) => tagg[v.video_id] ? `${tagg[v.video_id].type}, ${tagg[v.video_id].produkt}, ${tagg[v.video_id].personer} pers, ${tagg[v.video_id].lys}` : v.navn);
-      const prompt = `Du skriver bildetekster til TikTok-annonser for CNB (Cesar Noir Blix), et lite norsk klesmerke drevet av to unge gutter. Produkter: slim bootcut selvedge-jeans (14,7 oz, 1329 kr, 1196 kr etter rabatt) og hettegensere (slitt med vilje for en røff vintage-look, 1049 kr, 944 kr etter rabatt). Kunder: norske gutter 18–34, også jenter som kjøper til kjæresten. Akkurat nå får alle 10 % på alt, trukket automatisk i kassen uten kode. Det er bare noen få av hver størrelse.
+      const prompt = `Du skriver bildetekster til ${b.plattform === "Meta" ? "Instagram- og Facebook-annonser" : "TikTok-annonser"} for CNB (Cesar Noir Blix), et lite norsk klesmerke drevet av to unge gutter. Produkter: slim bootcut selvedge-jeans (14,7 oz, 1329 kr, 1196 kr etter rabatt) og hettegensere (slitt med vilje for en røff vintage-look, 1049 kr, 944 kr etter rabatt). Kunder: norske gutter 18–34, også jenter som kjøper til kjæresten. Akkurat nå får alle 10 % på alt, trukket automatisk i kassen uten kode. Det er bare noen få av hver størrelse.
 
 Tankene til eieren om disse videoene:
 """${String(b.tanker || "").slice(0, 1500)}"""
@@ -685,6 +767,114 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
         tatt_ut: tattUt.map((c) => ({ navn: c.navn, hvorfor: c.tekst })), behold, skaler, status: "venter" };
       await setKv("plan", JSON.stringify(plan));
       return json({ plan });
+    }
+    if (hva === "meta_mal") return json(await metaMal());
+    if (hva === "til_meta") {
+      // Video fra opplastingen sendes til Meta-annonsekontoen. Meta trenger litt tid før videoen er klar og har et forsidebilde.
+      const bucket = b.bucket === "creator-files" ? "creator-files" : "annonse-videoer";
+      const { data: s, error } = await db.storage.from(bucket).createSignedUrl(String(b.path), 3600);
+      if (error) throw error;
+      const navn = String(b.path).replace(/^\d+-/, "").replace(/\.[^.]+$/, "").slice(0, 80);
+      const v = await meta(`/${META_KONTO}/advideos`, {}, { file_url: s.signedUrl, name: navn });
+      let bilde: string | null = null, klar = false;
+      for (let i = 0; i < 25 && !(klar && bilde); i++) {
+        await new Promise((r) => setTimeout(r, 3000));
+        const inf = await meta(`/${v.id}`, { fields: "status,thumbnails{uri,is_preferred}" }).catch(() => null);
+        klar = inf?.status?.video_status === "ready";
+        const th = inf?.thumbnails?.data || [];
+        bilde = (th.find((t: any) => t.is_preferred) || th[0])?.uri || null;
+      }
+      if (bucket === "annonse-videoer") await db.storage.from("annonse-videoer").remove([String(b.path)]);
+      if (!bilde) throw new Error("Meta ble ikke ferdig med videoen. Prøv igjen om litt.");
+      return json({ video_id: String(v.id), bilde, klar });
+    }
+    if (hva === "meta_lag_plan") {
+      // Meta-testplan: egne resultater fra Meta (null-grense 4,9). Maks 3 grupper, minst 500 kr/dag hver.
+      const { R } = await metaTestResultater();
+      const vurdert = META_POOL.map((c) => ({ ...c, ...metaDom(R[c.navn]) }));
+      const tattUt = vurdert.filter((c) => c.status === "taper");
+      const vinnere = vurdert.filter((c) => c.status === "vinner");
+      const rekke = [...vurdert.filter((c) => c.status === "usikker"), ...vurdert.filter((c) => c.status === "ny" && c.fast), ...vurdert.filter((c) => c.status === "ny" && !c.fast)];
+      const behold: any[] = []; for (const c of vinnere) for (const g of (R[c.navn]?.pa || [])) behold.push({ navn: c.navn, ...g });
+      const N = Math.max(1, Math.min(MAKS_GRUPPER, Number(b.antall) || MAKS_GRUPPER));
+      const perGruppe = Math.max(MIN_KR_GRUPPE, Math.round(Number(b.per_gruppe) || MIN_KR_GRUPPE));
+      const valgt = rekke.slice(0, N);
+      const celler = valgt.map((c) => ({ navn: c.navn, land: c.land, alder: c.alder, kjonn: c.kjonn, auto: c.auto, status: c.status, budsjett: perGruppe, hvorfor: `${c.status === "usikker" ? "Usikker, testes igjen. " : ""}${c.tekst} ${c.hvorfor}`.trim() }));
+      const mal = await metaMal();
+      const lenkeBase = b.lenke || mal.lenke;
+      const tekster_land: Record<string, string[]> = {}; const lenker: Record<string, string> = {};
+      for (const l of [...new Set(celler.map((c) => c.land))]) { lenker[l] = landLenke(lenkeBase, l); if (l !== "NO") tekster_land[l] = await tekstTilLand(b.tekster || [], l); }
+      const stopp = await ikkeISalg();
+      const vekk = (b.videoer || []).filter((v: any) => erVariant(v.navn) || viserIkkeISalg(v.navn, stopp));
+      const plan = { plattform: "Meta", laget: new Date().toISOString(), videoer: (b.videoer || []).filter((v: any) => !vekk.includes(v)), fjernet_videoer: vekk.map((v: any) => ({ navn: v.navn, hvorfor: erVariant(v.navn) ? "Laget av TikTok, ikke en av våre videoer" : "Varen er ikke i salg ennå" })), tekster: b.tekster || [], tekster_land, lenker, tanker: b.tanker || "", celler, per_dag: celler.reduce((a, c) => a + c.budsjett, 0), behold, tatt_ut: tattUt.map((c) => ({ navn: c.navn, hvorfor: c.tekst })), mal: { side: mal.page_id, instagram: mal.instagram_user_id, piksel: mal.pixel_id, fra: mal.fra }, status: "venter" };
+      await setKv("meta_plan", JSON.stringify(plan));
+      return json({ plan });
+    }
+    if (hva === "meta_plan") return json({ plan: JSON.parse((await getKv("meta_plan")) || "null") });
+    if (hva === "meta_avvis_plan") { await db.from("annonse_kv").delete().eq("key", "meta_plan"); return json({ ok: true }); }
+    if (hva === "meta_godkjenn_plan" || hva === "meta_test_oppsett") {
+      // meta_test_oppsett: samme kall med validate_only (Meta sjekker alt, men ingenting lages og ingenting koster).
+      const test = hva === "meta_test_oppsett";
+      const plan = JSON.parse((await getKv("meta_plan")) || "null") || (test ? { celler: [META_POOL[0]].map((c) => ({ ...c, budsjett: MIN_KR_GRUPPE })), videoer: [], tekster: ["test"], status: "venter" } : null);
+      if (!plan || plan.status !== "venter") return json({ feil: "Ingen Meta-plan venter." }, 400);
+      const stopp = await ikkeISalg();
+      plan.videoer = (plan.videoer || []).filter((v: any) => !erVariant(v.navn) && !viserIkkeISalg(v.navn, stopp));
+      if (!plan.videoer.length && !test) return json({ feil: "Planen har ingen videoer (varianter og varer som ikke er i salg er tatt ut)." }, 400);
+      const mal = await metaMal();
+      const V = test ? { execution_options: '["validate_only"]' } : {};
+      const steg: any[] = [];
+      // Kampanje: salg, budsjett per gruppe (ABO), ingen spesielle kategorier.
+      let kid = test ? null : await getKv("meta_test_kampanje");
+      if (kid) { const f = await meta(`/${kid}`, { fields: "id,effective_status" }).catch(() => null); if (!f || /DELETED|ARCHIVED/.test(f.effective_status || "")) kid = null; }
+      const kamp = { name: "CNB Meta Test (app)", objective: "OUTCOME_SALES", status: "ACTIVE", special_ad_categories: "[]", is_adset_budget_sharing_enabled: "false" };
+      if (!kid) {
+        const r = await meta(`/${META_KONTO}/campaigns`, {}, { ...kamp, ...V });
+        steg.push({ steg: "kampanje", ok: true });
+        if (!test) { kid = String(r.id); await setKv("meta_test_kampanje", kid); }
+      }
+      // I test bruker vi en kampanje som finnes, bare for å la Meta sjekke gruppene og annonsene.
+      if (test) kid = (await meta(`/${META_KONTO}/campaigns`, { fields: "id,objective", limit: "50" })).data?.find((c: any) => c.objective === "OUTCOME_SALES")?.id || null;
+      const dato = new Date().toISOString().slice(0, 10);
+      const laget: any[] = [];
+      let tl = 0;
+      for (const c of plan.celler) {
+        const gruppe = { name: `${dato} · ${c.navn}`, campaign_id: String(kid), daily_budget: String(Math.round(c.budsjett * 100)), billing_event: "IMPRESSIONS", optimization_goal: "OFFSITE_CONVERSIONS", bid_strategy: "LOWEST_COST_WITHOUT_CAP", promoted_object: JSON.stringify({ pixel_id: mal.pixel_id, custom_event_type: "PURCHASE" }), targeting: JSON.stringify(metaTargeting(c)), status: "ACTIVE" };
+        const g = await meta(`/${META_KONTO}/adsets`, {}, { ...gruppe, ...V });
+        steg.push({ steg: `gruppe ${c.navn}`, ok: true });
+        const gid = test ? null : String(g.id);
+        const tekster = (plan.tekster_land && plan.tekster_land[c.land]) || plan.tekster || [];
+        const lenke = (plan.lenker && plan.lenker[c.land]) || landLenke(mal.lenke, c.land);
+        const videoer = test ? [{ video_id: null, bilde: null, navn: "test" }] : plan.videoer;
+        const annonser: string[] = [];
+        for (const v of videoer) {
+          const tekst = String(tekster.length ? tekster[tl++ % tekster.length] : "").slice(0, 300);
+          const story: any = { page_id: mal.page_id, video_data: { video_id: v.video_id, image_url: v.bilde, message: tekst, call_to_action: { type: "SHOP_NOW", value: { link: lenke } } } };
+          if (mal.instagram_user_id) story.instagram_user_id = mal.instagram_user_id;
+          if (test) {
+            // Sjekk bare at formatet godtas (uten ekte video): bruk en video som finnes i kontoen.
+            const vid = (await meta(`/${META_KONTO}/advideos`, { fields: "id,picture", limit: "1" })).data?.[0];
+            if (!vid) { steg.push({ steg: "annonse", ok: false, feil: "Ingen video i Meta-kontoen å teste med" }); continue; }
+            story.video_data.video_id = vid.id; story.video_data.image_url = vid.picture;
+          }
+          const kr = await meta(`/${META_KONTO}/adcreatives`, {}, { name: `${dato} · ${String(v.navn).slice(0, 60)}`, object_story_spec: JSON.stringify(story), degrees_of_freedom_spec: META_UTEN_AUTO, ...V });
+          steg.push({ steg: `annonse ${String(v.navn).slice(0, 40)}`, ok: true });
+          if (test) continue;
+          const ad = await meta(`/${META_KONTO}/ads`, {}, { name: `${dato} · ${c.navn} · ${String(v.navn).slice(0, 60)}`, adset_id: gid!, creative: JSON.stringify({ creative_id: kr.id }), status: "ACTIVE" });
+          annonser.push(String(ad.id));
+        }
+        if (!test) laget.push({ celle: c.navn, adset_id: gid, annonser });
+      }
+      if (test) return json({ ok: true, test: true, steg, mal });
+      // Gamle Meta-testgrupper som ikke er vinnere, settes på pause (nye videoer tar over).
+      const holdes = new Set((plan.behold || []).map((g: any) => String(g.id)));
+      const nye = new Set(laget.map((x) => x.adset_id));
+      const gamle = ((await meta(`/${kid}/adsets`, { fields: "id,effective_status", limit: "200" })).data || []).filter((s: any) => s.effective_status === "ACTIVE" && !nye.has(s.id) && !holdes.has(s.id)).map((s: any) => s.id);
+      for (const id of gamle) await meta(`/${id}`, {}, { status: "PAUSED" });
+      if (gamle.length) await logg("Gamle Meta-testgrupper satt på pause", { antall: gamle.length, plattform: "Meta", av: "ny Meta-plan godkjent" });
+      plan.status = "godkjent"; plan.godkjent = new Date().toISOString(); plan.laget_i = laget; plan.kampanje = kid;
+      await setKv("meta_plan", JSON.stringify(plan));
+      await logg("Meta-plan godkjent", { navn: `${laget.length} grupper, ${plan.videoer.length} videoer`, celler: laget.map((x) => x.celle), plattform: "Meta", av: "knapp i appen" });
+      return json({ ok: true, laget });
     }
     if (hva === "plan") return json({ plan: JSON.parse((await getKv("plan")) || "null") });
     if (hva === "avvis_plan") { await db.from("annonse_kv").delete().eq("key", "plan"); return json({ ok: true }); }

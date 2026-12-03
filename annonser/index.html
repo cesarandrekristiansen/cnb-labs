@@ -239,6 +239,20 @@ function visPlan() {
     `<p class="hint" style="margin-top:10px">Når du godkjenner, skrus gamle testgrupper av, utenom vinnerne.</p>` +
     `<div class="acts"><button class="act" data-a="godkjenn_plan" type="button">Godkjenn plan (går live)</button><button class="act red" data-a="avvis_plan" type="button">Forkast</button></div></div>`;
 }
+function visMetaPlan() {
+  const el = document.getElementById('ny-meta-plan'); if (!el) return;
+  if (!MPLAN || MPLAN.status !== 'venter') { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="card hero" style="margin-top:14px"><h2>Meta-plan: ${MPLAN.videoer.length} video(er)</h2><p class="hint">Hver video blir én annonse i hver gruppe under, på Instagram og Facebook. Meta viser mest den som selger. ${kr(MPLAN.per_dag)} om dagen totalt. Ingen målpris og ingen Advantage+ kreative tillegg. Autopiloten skrur av grupper som ikke selger (Metas egne tall, null-grense 4,9).</p>` +
+    ((MPLAN.tekster || []).length ? `<p class="k-l" style="margin-top:10px">Tekstene (fordeles på videoene)</p>` + MPLAN.tekster.map((t) => `<div class="idé">«${esc(t)}»</div>`).join('') + (MPLAN.kort ? `<p class="k-s">${esc(MPLAN.kort)}</p>` : '') : '') +
+    Object.entries(MPLAN.tekster_land || {}).map(([l, tl]) => `<p class="k-l" style="margin-top:10px">Tekstene i ${l === 'SE' ? 'Sverige (svensk)' : l === 'DK' ? 'Danmark (dansk)' : l}</p>` + tl.map((t) => `<div class="idé">«${esc(t)}»</div>`).join('')).join('') +
+    ((MPLAN.fjernet_videoer || []).length ? `<p class="k-l" style="margin-top:10px">Tatt ut</p>` + MPLAN.fjernet_videoer.map((v) => `<div class="k-s">${esc(v.navn)}: ${esc(v.hvorfor)}</div>`).join('') : '') +
+    (MPLAN.lenker ? `<p class="k-l" style="margin-top:10px">Lenker</p>` + Object.entries(MPLAN.lenker).map(([l, u]) => `<div class="k-s">${l}: ${esc(u)}</div>`).join('') : '') +
+    `<p class="k-l" style="margin-top:14px">Gruppene</p>` + MPLAN.celler.map((c) => `<div class="row"><span class="n">${esc(c.navn)}</span><span class="badge ${c.status === 'ny' ? 'wait' : ''}">${kr(c.budsjett)}/dag</span><span class="why">${esc(c.hvorfor)}</span></div>`).join('') +
+    ((MPLAN.behold || []).length ? `<p class="k-l" style="margin-top:14px">Fortsetter (vinnere fra før)</p>` + MPLAN.behold.map((g) => `<div class="row"><span class="n">${esc(g.navn)}</span><span class="badge good">${kr(g.budsjett)}/dag</span></div>`).join('') : '') +
+    ((MPLAN.tatt_ut || []).length ? `<p class="k-l" style="margin-top:14px">Tatt ut (tapte penger på Meta)</p>` + MPLAN.tatt_ut.map((g) => `<div class="row"><span class="n">${esc(g.navn)}</span><span class="badge">Ikke med</span><span class="why">${esc(g.hvorfor)}</span></div>`).join('') : '') +
+    `<p class="hint" style="margin-top:10px">Annonsene lages i kampanjen «CNB Meta Test (app)». Når du godkjenner, settes gamle Meta-testgrupper på pause, utenom vinnerne. Dine andre Meta-kampanjer røres ikke.</p>` +
+    `<div class="acts"><button class="act" data-a="meta_godkjenn_plan" type="button">Godkjenn Meta-plan (går live)</button><button class="act red" data-a="meta_avvis_plan" type="button">Forkast</button></div></div>`;
+}
 function visTester() {
   const el = document.getElementById('ny-tester'); if (!el) return;
   if (!TESTER.length) { el.innerHTML = ''; return; }
@@ -248,15 +262,16 @@ async function initNye() {
   NYE = true;
   const el = document.getElementById('nye');
   if (!TOK) { el.innerHTML = '<h2>Lag nye annonser</h2><p class="empty">Åpne appen med koden først.</p>'; return; }
-  el.innerHTML = `<h2>Last opp nye videoer (TikTok)</h2><p class="hint">1) Skriv litt om hva du tenker (valgfritt). 2) Slipp inn videoene. Jeg laster dem opp, skriver annonsetekstene og lager en <b>testplan</b> med land, alder og budsjett. Ingenting går live før du trykker «Godkjenn plan».</p>
+  el.innerHTML = `<h2>Last opp nye videoer</h2><p class="hint">1) Skriv litt om hva du tenker (valgfritt). 2) Slipp inn videoene. Jeg laster dem opp, skriver annonsetekstene og lager en <b>testplan</b> med land, alder og budsjett. Ingenting går live før du trykker «Godkjenn plan».</p>
     <details class="av"><summary>Avansert: mål-gruppe for «Kopier»-knappene</summary><div class="fld"><label for="ny-gr">Annonsegruppe</label><select id="ny-gr"><option>Henter grupper …</option></select></div></details>
     <div class="fld"><label for="ny-tanker">Tankene dine (valgfritt)</label><textarea id="ny-tanker" placeholder="F.eks.: nye hettegensere, vil nå jenter som kjøper til kjæresten, lett julegave-vibe. Jeg skriver tekstene ut fra dette."></textarea></div><input id="ny-tekst" type="hidden">
     <input id="ny-lenke" type="hidden">
+    <div class="fld"><label for="ny-plattform">Hvor skal annonsene kjøre?</label><select id="ny-plattform"><option value="TikTok">TikTok</option><option value="Meta">Meta (Instagram og Facebook)</option></select></div>
     <div class="fld"><label for="ny-antall">Hvor mange annonser (målgrupper) vil du kjøre?</label><select id="ny-antall">${[1,2,3].map((n) => `<option value="${n}"${n === 3 ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     <p class="hint" id="ny-anbef"></p>
     <div class="drop" id="ny-drop">Slipp videoer her, eller trykk for å velge<input id="ny-fil" type="file" accept="video/*" multiple hidden></div>
     <ol class="prog" id="ny-prog"></ol>
-    <div id="ny-plan"></div><div id="ny-utkast"></div><div id="ny-creator"></div><div id="ny-tester"></div>`;
+    <div id="ny-plan"></div><div id="ny-meta-plan"></div><div id="ny-utkast"></div><div id="ny-creator"></div><div id="ny-tester"></div>`;
   const gr = document.getElementById('ny-gr');
   try {
     const g = (await kall({hva: 'grupper'})).grupper.sort((a, b) => (b.pa - a.pa) || String(b.laget).localeCompare(String(a.laget)));
@@ -266,9 +281,9 @@ async function initNye() {
   } catch (e) { gr.innerHTML = '<option>Fikk ikke hentet grupper</option>'; }
   let UKE = 15000; try { UKE = Number((await kall({hva: 'innstillinger'})).innstillinger.test_uke) || 15000; } catch (e) {}
   const ant = document.getElementById('ny-antall');
-  const anbef = () => { const n = Number(ant.value); const kr1 = Math.floor(UKE / 7 / n / 10) * 10; const v = Math.max(3, Math.min(8, Math.round(kr1 / 50))); ANBEF = v;
-    document.getElementById('ny-anbef').innerHTML = `<b>Last opp ${v} videoer.</b> Hver annonse får ${kr(kr1)} om dagen (${kr(UKE)} i uka delt på ${n}). Alle videoene går i alle ${n} annonsene, men hver annonse viser til en ny målgruppe. Laster du opp flere, velger jeg de ${v} som har gått best organisk på TikTok, og sparer resten til neste uke.`; };
-  ant.addEventListener('change', anbef); anbef();
+  const anbef = () => { const n = Number(ant.value); const meta = document.getElementById('ny-plattform').value === 'Meta'; const kr1 = meta ? 500 : Math.floor(UKE / 7 / n / 10) * 10; const v = meta ? 4 : Math.max(3, Math.min(8, Math.round(kr1 / 50))); ANBEF = v;
+    document.getElementById('ny-anbef').innerHTML = `<b>Last opp ${v} videoer.</b> Hver annonse får ${kr(kr1)} om dagen${meta ? ' (Meta: minst 500 kr per gruppe)' : ` (${kr(UKE)} i uka delt på ${n})`}. Alle videoene går i alle ${n} annonsene, men hver annonse viser til en ny målgruppe. Laster du opp flere, velger jeg de ${v} som har gått best organisk på TikTok, og sparer resten til neste uke.`; };
+  ant.addEventListener('change', anbef); document.getElementById('ny-plattform').addEventListener('change', anbef); anbef();
   const drop = document.getElementById('ny-drop'), fil = document.getElementById('ny-fil');
   drop.addEventListener('click', () => fil.click());
   drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
@@ -277,6 +292,7 @@ async function initNye() {
   fil.addEventListener('change', () => lastOpp([...fil.files]));
   await visUtkast(); visCreator();
   try { PLAN = (await kall({hva: 'plan'})).plan; } catch (e) {} visPlan();
+  try { MPLAN = (await kall({hva: 'meta_plan'})).plan; } catch (e) {} visMetaPlan();
   try { TESTER = (await kall({hva: 'tester'})).celler || []; } catch (e) {} visTester();
 }
 async function lastOpp(filer) {
@@ -292,6 +308,7 @@ async function lastOpp(filer) {
       render(); filer = valgt;
     } catch (e) { NOTE = {t: `Du valgte ${filer.length} videoer, men ${ANBEF} er riktig antall. Fikk ikke rangert dem (${e.message}). Velg de ${ANBEF} beste selv.`, bad: true}; render(); return; }
   }
+  const META = (document.getElementById('ny-plattform') || {}).value === 'Meta';
   const gid = document.getElementById('ny-gr').value, tekst = document.getElementById('ny-tekst').value.trim(), lenke = document.getElementById('ny-lenke').value.trim();
   const prog = document.getElementById('ny-prog'); prog.innerHTML = filer.map((f, i) => `<li id="pg${i}">${esc(f.name)}: venter</li>`).join('');
   const set = (i, t) => { const li = document.getElementById('pg' + i); if (li) li.textContent = `${filer[i].name}: ${t}`; };
@@ -303,17 +320,28 @@ async function lastOpp(filer) {
       const u = await kall({hva: 'opplasting', navn: f.name});
       const put = await fetch(u.url, {method: 'PUT', headers: {'content-type': f.type || 'video/mp4', 'x-upsert': 'true'}, body: f});
       if (!put.ok) throw new Error('opplasting feilet (' + put.status + ')');
-      set(i, 'sender til TikTok …');
-      const v = await kall({hva: 'til_tiktok', path: u.path});
-      videoer.push({video_id: v.video_id, image_id: v.image_id, navn: f.name.replace(/\.[^.]+$/, '')});
+      if (META) {
+        set(i, 'sender til Meta (tar opptil et minutt) …');
+        const v = await kall({hva: 'til_meta', path: u.path});
+        videoer.push({video_id: v.video_id, bilde: v.bilde, navn: f.name.replace(/\.[^.]+$/, '')});
+      } else {
+        set(i, 'sender til TikTok …');
+        const v = await kall({hva: 'til_tiktok', path: u.path});
+        videoer.push({video_id: v.video_id, image_id: v.image_id, navn: f.name.replace(/\.[^.]+$/, '')});
+      }
       set(i, 'klar ✓');
     } catch (e) { set(i, 'feil: ' + e.message); }
   }
   if (!videoer.length) return;
   let tekster = [], kort = '';
   const tanker = (document.getElementById('ny-tanker') || {}).value || '';
-  try { prog.insertAdjacentHTML('beforeend', '<li id="pg-tekst">Skriver annonsetekster …</li>'); const t = await kall({hva: 'skriv_tekster', tanker, videoer, adgroup_id: gid}); tekster = t.tekster || []; kort = t.kort || ''; document.getElementById('pg-tekst').textContent = 'Annonsetekster: klare ✓'; }
+  try { prog.insertAdjacentHTML('beforeend', '<li id="pg-tekst">Skriver annonsetekster …</li>'); const t = await kall({hva: 'skriv_tekster', tanker, videoer, adgroup_id: gid, plattform: META ? 'Meta' : 'TikTok'}); tekster = t.tekster || []; kort = t.kort || ''; document.getElementById('pg-tekst').textContent = 'Annonsetekster: klare ✓'; }
   catch (e) { const li = document.getElementById('pg-tekst'); if (li) li.textContent = 'Tekster: brukte de som kjører fra før (' + e.message + ')'; }
+  if (META) {
+    try { MPLAN = (await kall({hva: 'meta_lag_plan', videoer, tekster, tanker, antall: Number(document.getElementById('ny-antall').value) || 3})).plan; MPLAN.kort = kort; NOTE = {t: `Meta-plan klar for ${videoer.length} video(er). Se planen under «Last opp nye videoer».`}; }
+    catch (e) { NOTE = {t: 'Fikk ikke laget Meta-planen: ' + e.message, bad: true}; }
+    render(); visMetaPlan(); return;
+  }
   try { PLAN = (await kall({hva: 'lag_plan', videoer, tekster, tanker, lenke, antall: Number(document.getElementById('ny-antall').value) || 3})).plan; PLAN.kort = kort; NOTE = {t: `Testplan klar for ${videoer.length} video(er). Se planen under «Last opp nye videoer».`}; }
   catch (e) { NOTE = {t: 'Fikk ikke laget planen: ' + e.message, bad: true}; }
   render(); visPlan();
@@ -329,7 +357,7 @@ async function kall(body) {
   if (!r.ok || j.feil) throw new Error(j.feil || ('Feil ' + r.status));
   return j;
 }
-let EKSTRA = false; let ANBEF = 8;
+let EKSTRA = false; let ANBEF = 8; let MPLAN = null;
 async function hentLive() {
   if (!TOK) return;
   if (!EKSTRA) { EKSTRA = true; hentEkstra(); }
@@ -345,6 +373,10 @@ document.addEventListener('click', async (ev) => {
     if (b.dataset.a === 'godkjenn_plan') {
       const r = await kall({hva: 'godkjenn_plan'}); PLAN = null; visPlan(); NOTE = {t: `Testene er live: ${r.laget.length} grupper. Autopiloten følger med hver time.`};
       try { TESTER = (await kall({hva: 'tester'})).celler || []; } catch (e) {} visTester();
+    } else if (b.dataset.a === 'meta_godkjenn_plan') {
+      const r = await kall({hva: 'meta_godkjenn_plan'}); MPLAN = null; visMetaPlan(); NOTE = {t: `Meta-annonsene er laget: ${r.laget.length} grupper. Meta går gjennom dem før de vises. Autopiloten følger med.`};
+    } else if (b.dataset.a === 'meta_avvis_plan') {
+      await kall({hva: 'meta_avvis_plan'}); MPLAN = null; visMetaPlan(); NOTE = {t: 'Meta-planen er forkastet. Videoene ligger fortsatt i Meta-kontoen.'};
     } else if (b.dataset.a === 'avvis_plan') {
       await kall({hva: 'avvis_plan'}); PLAN = null; visPlan(); NOTE = {t: 'Planen er forkastet. Videoene ligger fortsatt i TikTok.'};
     } else if (b.dataset.a === 'lagre_auto') {
@@ -426,7 +458,7 @@ function render() {
     <li><b>Skrus av automatisk</b> hvis den har brukt ${kr(AV_UTEN_SALG)} uten kjøp, ROAS er under halvparten av grensen etter ${kr(1000)}, eller ROAS er under null-grensen etter ${kr(1500)} (siste 7 dager).</li>
     <li><b>Mer budsjett</b> foreslås når ROAS er over ${dec(SKALER)} × grensen og den har minst 3 kjøp. Maks +20 % om gangen. Det skjer bare når du sier ja.</li>
     <li>Nye annonser går aldri live før du har sagt «publiser».</li>
-    <li>TikTok-tallene hentes live fra TikTok hver gang du åpner appen. Knappene virker med en gang.</li><li>Meta-tallene hentes også live når Meta er koblet til. Meta har egen null-grense (4,9) og lærer for seg selv. Appen lager aldri Meta-annonser.</li></ul>`;
+    <li>TikTok-tallene hentes live fra TikTok hver gang du åpner appen. Knappene virker med en gang.</li><li>Meta-tallene hentes også live når Meta er koblet til. Meta har egen null-grense (4,9) og lærer for seg selv. Meta-annonser lages bare når du godkjenner en Meta-plan, og autopiloten skrur bare av Meta-tester appen har laget.</li></ul>`;
 }
 let TAB = 'oversikt'; try { TAB = localStorage.getItem('cnbads_tab') || 'oversikt'; } catch (e) {}
 function visTab() {
