@@ -179,7 +179,7 @@ const metaDom = (r: any) => {
   if (!r || r.brukt < 300) return { status: "ny", tekst: r ? `Lite data ennå (${Math.round(r.brukt)} kr brukt).` : "Ikke testet på Meta før." };
   const roas = r.verdi / r.brukt, fort = Math.round(r.verdi / META_BE - r.brukt);
   const t = `Før på Meta: ${Math.round(r.brukt)} kr brukt, ${r.kjop} kjøp, ROAS ${roas.toFixed(1)}, fortjeneste ${fort} kr.`;
-  if ((r.brukt >= 450 && !r.kjop) || (r.brukt >= 1000 && roas < 0.5 * META_BE) || (r.brukt >= 1500 && roas < META_BE)) return { status: "taper", tekst: t };
+  if ((r.brukt >= 1000 && !r.kjop) || (r.brukt >= 1500 && roas < 0.5 * META_BE) || (r.brukt >= 2500 && roas < META_BE)) return { status: "taper", tekst: t };
   if (roas >= META_BE && r.kjop >= 2) return { status: "vinner", tekst: t };
   return { status: "usikker", tekst: t };
 };
@@ -328,6 +328,7 @@ const LAERDOMMER = [
   { dato: "2026-12-03", plattform: "tiktok", feil: "Ca. 991 kr ble brukt på peacoat-videoer før peacoaten var i salg.", regel: "Videoer av varer som ikke er i salg brukes ikke (liste: ikke_i_salg, nå peacoat)." },
   { dato: "2026-12-03", plattform: "tiktok", feil: "8 grupper à 250–300 kr/dag ga hver gruppe for lite data. CPM ca. 14 kr og nesten ingen kjøp.", regel: "Testplaner har maks 3 grupper og minst 500 kr/dag per gruppe." },
   { dato: "2026-12-03", plattform: "meta", feil: "Starter Meta-tester med det vi lærte på TikTok.", regel: "Maks 3 grupper, minst 500 kr/dag hver, ingen målpris, ingen Advantage+ kreative tillegg, bare egne videoer. Autopiloten skrur av Meta-tester som taper, med Metas egne tall." },
+  { dato: "2026-12-03", plattform: "meta", feil: "Regelen «450 kr uten kjøp» var for streng for Meta: et kjøp koster i snitt ca. 390 kr der, og kjøp rapporteres sent.", regel: "Meta-tester skrus av etter 1000 kr uten kjøp (og minst 2 dager), ROAS under halve grensen etter 1500 kr, eller under 4,9 etter 2500 kr." },
   { dato: "2026-12-02", plattform: "alle", feil: "Fare for å blande TikTok- og Meta-tall.", regel: "TikTok-tall styrer bare TikTok, Meta-tall styrer bare Meta: egne vinnere, målgrupper og null-grense (TikTok ca. 3,2, Meta ca. 4,9)." },
 ];
 async function laerdommer(plattform?: string) {
@@ -416,16 +417,19 @@ async function autopilot(av: string) {
     if (mk && Deno.env.get("META_TOKEN")) {
       const [ins, sets] = await Promise.all([
         meta(`/${mk}/insights`, { level: "adset", fields: "adset_id,adset_name,spend,actions,action_values", time_range: JSON.stringify({ since: dag(6), until: dag(0) }), limit: "200" }),
-        meta(`/${mk}/adsets`, { fields: "id,effective_status", limit: "200" }),
+        meta(`/${mk}/adsets`, { fields: "id,effective_status,created_time", limit: "200" }),
       ]);
+      const laget: Record<string, string> = Object.fromEntries((sets.data || []).map((x: any) => [x.id, x.created_time]));
       const aktive = new Set((sets.data || []).filter((x: any) => x.effective_status === "ACTIVE").map((x: any) => x.id));
       for (const x of ins.data || []) {
         if (!aktive.has(x.adset_id)) continue;
         const br = Number(x.spend || 0), kj = metaKjop(x.actions), ro = br ? metaKjop(x.action_values) / br : 0;
         let hv = "";
-        if (br >= 450 && !kj) hv = `${Math.round(br)} kr brukt uten kjøp`;
-        else if (br >= 1000 && ro < META_BE * 0.5) hv = `ROAS ${ro.toFixed(2)} er under halvparten av grensen ${META_BE}`;
-        else if (br >= 1500 && ro < META_BE) hv = `ROAS ${ro.toFixed(2)} er under null-grensen ${META_BE} etter ${Math.round(br)} kr`;
+        // Meta får mer rom enn TikTok: et kjøp koster i snitt ca. 390 kr på Meta, og kjøp rapporteres med forsinkelse.
+        const alder = laget[x.adset_id] ? (Date.now() - Date.parse(laget[x.adset_id])) / 864e5 : 99;
+        if (br >= 1000 && !kj && alder >= 2) hv = `${Math.round(br)} kr brukt uten kjøp`;
+        else if (br >= 1500 && ro < META_BE * 0.5) hv = `ROAS ${ro.toFixed(2)} er under halvparten av grensen ${META_BE}`;
+        else if (br >= 2500 && ro < META_BE) hv = `ROAS ${ro.toFixed(2)} er under null-grensen ${META_BE} etter ${Math.round(br)} kr`;
         if (hv) { await meta(`/${x.adset_id}`, {}, { status: "PAUSED" }); await logg("Test skrudd av", { id: x.adset_id, navn: x.adset_name, hvorfor: hv, plattform: "Meta", av }); ut.push(`Meta-test skrudd av: ${x.adset_name}`); }
       }
     }
