@@ -820,7 +820,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const rekke = [...vurdert.filter((c) => c.status === "usikker"), ...vurdert.filter((c) => c.status === "ny" && c.fast), ...vurdert.filter((c) => c.status === "ny" && !c.fast)];
       const behold: any[] = []; for (const c of vinnere) for (const g of (R[c.navn]?.pa || [])) behold.push({ navn: c.navn, ...g });
       const N = Math.max(1, Math.min(MAKS_GRUPPER, Number(b.antall) || MAKS_GRUPPER));
-      const perGruppe = Math.max(MIN_KR_GRUPPE, Math.round(Number(b.per_gruppe) || MIN_KR_GRUPPE));
+      const perGruppe = Math.max(MIN_KR_GRUPPE, Math.round(Number(b.per_gruppe) || Math.floor(Number((await innst()).test_uke || 0) / 7 / N / 10) * 10));
       const valgt = rekke.slice(0, N);
       const celler = valgt.map((c) => ({ navn: c.navn, land: c.land, alder: c.alder, kjonn: c.kjonn, auto: c.auto, status: c.status, budsjett: perGruppe, hvorfor: `${c.status === "usikker" ? "Usikker, testes igjen. " : ""}${c.tekst} ${c.hvorfor}`.trim() }));
       const mal = await metaMal();
