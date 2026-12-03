@@ -96,6 +96,8 @@ button.stat{cursor:pointer}
 .panel-head h3{margin:0;font-family:var(--display);font-size:17px;flex:1;min-width:200px}
 .statusbar{display:flex;gap:4px;background:var(--surface2);border-radius:999px;padding:3px}
 .statusbar button{border:0;background:transparent;border-radius:999px;padding:4px 11px;font-size:12.5px;font-weight:500;color:var(--muted)}
+.fjern{margin-left:8px;color:var(--muted);font-size:12.5px}
+.fjern:hover{color:#d9534f}
 .statusbar button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.12)}
 .split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;padding:14px 16px}
 .box{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;min-width:0}
@@ -296,8 +298,8 @@ async function api(body){
 const sisteKunde = c => [...c.meldinger].reverse().find(m=>m.fra==="kunde");
 const venterTid = c => { const s=sisteKunde(c); return s? s.tid : c.oppdatert; };
 const isLate = c => c.status!=="ferdig" && c.meldinger.length && c.meldinger[c.meldinger.length-1].fra==="kunde" && (Date.now()-venterTid(c))>24*H;
-const setSaker = list => { SAKER = list.slice().sort((a,b)=>b.oppdatert-a.oppdatert); };
-const upsert = s => { const i=SAKER.findIndex(x=>x.id===s.id); if(i>=0) SAKER[i]=s; else SAKER.unshift(s); };
+const setSaker = list => { SAKER = list.filter(c=>!c.skjult).sort((a,b)=>b.oppdatert-a.oppdatert); };
+const upsert = s => { const i=SAKER.findIndex(x=>x.id===s.id); if(s.skjult){ if(i>=0) SAKER.splice(i,1); return; } if(i>=0) SAKER[i]=s; else SAKER.unshift(s); };
 
 // ---------- innlogging ----------
 function renderLogin(){
@@ -455,7 +457,7 @@ function renderCase(){
   const groups=[...new Set(MALER.map(m=>m.gruppe))];
   ov.innerHTML=`<div class="panel" role="dialog" aria-modal="true" aria-labelledby="ch">
    <div class="panel-head"><button class="iconbtn" id="close" aria-label="Lukk">←</button>
-     <div class="statusbar">${[["ny","Ny"],["pågår","Pågår"],["ferdig","Ferdig"]].map(([k,v])=>`<button data-s="${k}" aria-pressed="${c.status===k}">${v}</button>`).join("")}</div></div>
+     <div class="statusbar">${[["ny","Ny"],["pågår","Pågår"],["ferdig","Ferdig"]].map(([k,v])=>`<button data-s="${k}" aria-pressed="${c.status===k}">${v}</button>`).join("")}</div><button class="link fjern" id="fjern" title="Skjuler saken på siden. Mailen blir liggende i Gmail.">Fjern</button></div>
    <div class="case">
      <div class="casehead"><h3 id="ch">${esc(c.emne)}</h3>
        <p class="who2">${esc(c.kunde)} · ${esc(c.epost)} · <span class="tag t-${TAGCLS[c.type]||"annet"}">${TAGS[c.type]||"Annet"}</span></p></div>
@@ -484,6 +486,8 @@ function renderCase(){
   $("#close").onclick=close;
   ov.onclick=e=>{if(e.target===ov)close();};
   document.onkeydown=e=>{if(e.key==="Escape"&&$("#ov"))close();};
+  $("#fjern").onclick=async()=>{ try{ const r=await api({hva:"oppdater",id:c.id,skjul:true}); upsert(r.sak); close();
+    toast("Fjernet fra siden. Mailen ligger fortsatt i Gmail."); }catch(e){toast(e.message);} };
   ov.querySelectorAll("[data-s]").forEach(b=>b.onclick=async()=>{await settStatus(c,b.dataset.s);renderCase();});
   const lagreUtkast=()=>{clearTimeout(lagreTimer);lagreTimer=setTimeout(()=>api({hva:"oppdater",id:c.id,utkast:c.utkast,mal:c.mal}).catch(()=>{}),1200);};
   $("#draft").oninput=e=>{c.utkast=e.target.value;lagreUtkast();};
