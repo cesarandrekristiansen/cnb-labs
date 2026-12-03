@@ -264,7 +264,15 @@ async function behandle(t: { id: string; historyId: string }, saker: Record<stri
     }
   }
 }
+// Mail fra kontaktskjemaet i nettbutikken kommer fra «CNB (Shopify)». Hent kundens navn fra «Name:» i teksten.
+function kontaktskjemaNavn(sak: Sak) {
+  const t = sak.meldinger.find((x) => x.fra === "kunde")?.tekst || "";
+  if (!/contact form|kontaktskjema/i.test(t) && !/shopify/i.test(sak.kunde)) return;
+  const m = t.match(/(?:^|\n)\s*(?:Name|Navn):?\s*\n?\s*([^\n]{2,60})/i);
+  if (m && !/^(Email|E-post|Phone|Telefon):?$/i.test(m[1].trim())) sak.kunde = m[1].trim();
+}
 async function lagre(saker: Record<string, Sak>) {
+  Object.values(saker).forEach(kontaktskjemaNavn);
   const alle = Object.values(saker).sort((a, b) => b.oppdatert - a.oppdatert).slice(0, 3000);
   await setKv("ks_saker", JSON.stringify(Object.fromEntries(alle.map((s) => [s.id, s]))));
   return alle;
