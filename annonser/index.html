@@ -387,7 +387,11 @@ document.addEventListener('click', async (ev) => {
       const r = await kall({hva: 'godkjenn_plan', budsjett: [...document.querySelectorAll('.bud-tt')].map((x) => x.value)}); PLAN = null; visPlan(); NOTE = {t: `Testene er live: ${r.laget.length} grupper. Autopiloten følger med hver time.`};
       try { TESTER = (await kall({hva: 'tester'})).celler || []; } catch (e) {} visTester();
     } else if (b.dataset.a === 'meta_godkjenn_plan') {
-      const r = await kall({hva: 'meta_godkjenn_plan', budsjett: [...document.querySelectorAll('.bud-meta')].map((x) => x.value)}); MPLAN = null; visMetaPlan(); NOTE = {t: `Meta-annonsene er laget: ${r.laget.length} grupper. Meta går gjennom dem før de vises. Autopiloten følger med.`};
+      const bud = [...document.querySelectorAll('.bud-meta')].map((x) => x.value);
+      let r = await kall({hva: 'meta_godkjenn_plan', budsjett: bud});
+      // Meta bruker tid på hver annonse. Appen fortsetter der den stoppet til alt er laget.
+      for (let i = 0; i < 15 && r.fortsett; i++) { b.textContent = `Lager annonser … ${r.ferdige} av ${r.totalt}`; r = await kall({hva: 'meta_godkjenn_plan', budsjett: bud}); }
+      if (r.fortsett) throw new Error(`Ikke ferdig ennå (${r.ferdige} av ${r.totalt}). Trykk «Godkjenn Meta-plan» igjen for å fortsette, ingenting lages to ganger.`); MPLAN = null; visMetaPlan(); NOTE = {t: `Meta-annonsene er laget: ${r.laget.length} grupper. Meta går gjennom dem før de vises. Autopiloten følger med.`};
     } else if (b.dataset.a === 'meta_avvis_plan') {
       await kall({hva: 'meta_avvis_plan'}); MPLAN = null; visMetaPlan(); NOTE = {t: 'Meta-planen er forkastet. Videoene ligger fortsatt i Meta-kontoen.'};
     } else if (b.dataset.a === 'avvis_plan') {
