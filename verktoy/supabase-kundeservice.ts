@@ -42,6 +42,8 @@ type Sak = {
   meldinger: Melding[]; notater: string[]; utkast: string; mal: string; aarsak: string | null;
   ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean; skjult?: boolean;
 };
+const SIGNATUR = "Med vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com";
+const LOGO = "https://cesarnoirblix.com/cdn/shop/files/CNB_Logo_Sort_12e3ecc7-9f11-482f-b829-18d1738523c6.jpg?v=1787760087&width=160";
 const TYPER = ["retur", "bytte", "pakke", "skadet", "rabatt", "bestilling", "foer_kjop", "annet"];
 
 // ---------- Google / Gmail ----------
@@ -207,7 +209,7 @@ Ordre fra Shopify: ${JSON.stringify(sak.ordre || "fant ingen ordre på e-posten"
 Mailtråd (eldst først):
 ${sak.meldinger.map((x) => `--- ${x.fra === "kunde" ? "KUNDE" : "CNB"} (${new Date(x.tid).toISOString().slice(0, 16)}):\n${x.tekst}`).join("\n")}
 
-Regler for utkastet: kort, vennlig og konkret, du-form, ikke tankestrek, signer «Hilsen Linn\\nCNB kundeservice». Fyll inn navn, ordrenummer og sporing fra ordren. Det du ikke vet, skriver du i [klammer] så Linn fyller inn. La {rabattkode} stå som den er. Ikke lov noe som ikke står i faktaene.
+Regler for utkastet: kort, vennlig og konkret, du-form, ikke tankestrek, avslutt med nøyaktig denne signaturen: «${SIGNATUR.replace(/\n/g, "\\n")}». Fyll inn navn, ordrenummer og sporing fra ordren. Det du ikke vet, skriver du i [klammer] så Linn fyller inn. La {rabattkode} stå som den er. Ikke lov noe som ikke står i faktaene.
 Typer: ${TYPER.join(", ")}. trenger_svar=false hvis kunden bare sier takk/ok, eller det er reklame/spam/automatisk mail.
 aarsak (bare for retur/bytte): for_liten, for_stor, skadet, ombestemt, annet, ellers null.
 Svar KUN med JSON: {"type":"...","trenger_svar":true,"aarsak":null,"mal":"mal-id eller tom","emne":"kort emne på norsk, maks 6 ord","utkast":"..."}`;
@@ -284,6 +286,8 @@ function kontaktskjemaNavn(sak: Sak) {
 }
 async function lagre(saker: Record<string, Sak>) {
   Object.values(saker).forEach(kontaktskjemaNavn);
+  // Ny signatur (Linn, 3. des): bytt ut den gamle i utkast som allerede er laget.
+  Object.values(saker).forEach((sak) => { if (sak.utkast) sak.utkast = sak.utkast.replace(/Hilsen Linn\s*\n\s*CNB kundeservice\s*$/i, SIGNATUR); });
   // Rett opp saker som fikk «rabatt» bare fordi kontaktskjemaet skriver «Landskode».
   Object.values(saker).forEach((sak) => {
     if (sak.type !== "rabatt") return;
@@ -332,10 +336,18 @@ async function send(sak: Sak, tekst: string) {
   const fra = g.epost || ADRESSE;
   const siste = [...sak.meldinger].reverse().find((x) => x.msgId);
   const emne = /^re:/i.test(sak.emne) ? sak.emne : "Re: " + (sak.meldinger.length ? (await gmail(`/threads/${sak.id}?format=metadata&metadataHeaders=Subject`)).messages?.[0]?.payload?.headers?.find((h: any) => h.name === "Subject")?.value || sak.emne : sak.emne);
+  // HTML-versjon med CNB-logoen under signaturen. Ren tekst sendes også, for e-postprogrammer uten HTML.
+  const esc = (x: string) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#111">${esc(tekst).replace(/kundeservice@cesarnoirblix\.com/g, '<a href="mailto:kundeservice@cesarnoirblix.com">kundeservice@cesarnoirblix.com</a>').replace(/\n/g, "<br>")}`
+    + (tekst.includes("Cesar Noir Blix") ? `<br><br><img src="${LOGO}" alt="CNB" width="80" style="display:block;border:0;height:auto">` : "") + "</div>";
+  const grense = "cnb-" + crypto.randomUUID();
   const raw = [
     `From: CNB kundeservice <${fra}>`, `To: ${sak.epost}`, `Subject: ${hodeKode(/^re:/i.test(emne) ? emne : "Re: " + emne)}`,
     ...(siste?.msgId ? [`In-Reply-To: ${siste.msgId}`, `References: ${sak.meldinger.map((m) => m.msgId).filter(Boolean).join(" ")}`] : []),
-    "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64enc(tekst).replace(/.{76}/g, "$&\r\n"),
+    "MIME-Version: 1.0", `Content-Type: multipart/alternative; boundary="${grense}"`, "",
+    `--${grense}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64enc(tekst).replace(/.{76}/g, "$&\r\n"),
+    `--${grense}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64enc(html).replace(/.{76}/g, "$&\r\n"),
+    `--${grense}--`, "",
   ].join("\r\n");
   const r = await gmail("/messages/send", { method: "POST", body: JSON.stringify({ raw: b64enc(raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), threadId: sak.id }) });
   return r.id as string;

@@ -4,133 +4,133 @@
    "gruppe": "Levering",
    "id": "sendt",
    "tittel": "Hvor er pakken? (er sendt)",
-   "tekst": "Hei {fornavn}!\n\nTakk for at du tok kontakt. Bestillingen din {ordre} er sendt, og du kan følge pakken her: {sporing}\n\nNår pakken er skannet hos fraktselskapet, ser du hvor den er og når den kommer. Gi oss gjerne beskjed hvis den ikke dukker opp i løpet av noen dager.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nTakk for at du tok kontakt. Bestillingen din {ordre} er sendt, og du kan følge pakken her: {sporing}\n\nNår pakken er skannet hos fraktselskapet, ser du hvor den er og når den kommer. Gi oss gjerne beskjed hvis den ikke dukker opp i løpet av noen dager.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Levering",
    "id": "ikkesendt",
    "tittel": "Hvor er pakken? (ikke sendt ennå)",
-   "tekst": "Hei {fornavn}!\n\nTakk for at du tok kontakt. Bestillingen din {ordre} er registrert hos oss, men er ikke sendt ennå. Leveringstiden i Norge er 1–2 uker etter at bestillingen er bekreftet.\n\nDu får en mail med sporingslenke så fort pakken er på vei.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nTakk for at du tok kontakt. Bestillingen din {ordre} er registrert hos oss, men er ikke sendt ennå. Leveringstiden i Norge er 1–2 uker etter at bestillingen er bekreftet.\n\nDu får en mail med sporingslenke så fort pakken er på vei.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Levering",
    "id": "forhånd",
    "tittel": "Forhåndsbestilt vare: når kommer den?",
-   "tekst": "Hei {fornavn}!\n\nTakk for at du spør. {vare} i bestillingen din {ordre} er forhåndsbestilt, og leveringstiden er {leveringstid}. Den sendes til deg så snart den er på lager hos oss.\n\nDu får en mail med sporingslenke når den er på vei.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nTakk for at du spør. {vare} i bestillingen din {ordre} er forhåndsbestilt, og leveringstiden er {leveringstid}. Den sendes til deg så snart den er på lager hos oss.\n\nDu får en mail med sporingslenke når den er på vei.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Levering",
    "id": "delt",
    "tittel": "Delt levering (én vare kom, én mangler)",
-   "tekst": "Hei {fornavn}!\n\nBestillingen din {ordre} inneholder både en vare på lager og en forhåndsbestilt vare. Derfor sender vi dem hver for seg: det som var på lager er allerede sendt, og den forhåndsbestilte varen kommer så fort den er klar ({leveringstid}).\n\nDu får egen mail med sporing når den er sendt. Du betaler ikke noe ekstra for dette.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nBestillingen din {ordre} inneholder både en vare på lager og en forhåndsbestilt vare. Derfor sender vi dem hver for seg: det som var på lager er allerede sendt, og den forhåndsbestilte varen kommer så fort den er klar ({leveringstid}).\n\nDu får egen mail med sporing når den er sendt. Du betaler ikke noe ekstra for dette.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Levering",
    "id": "sporing",
    "tittel": "Sporingslenken virker ikke",
-   "tekst": "Hei {fornavn}!\n\nSporingen blir aktiv når pakken er skannet første gang hos fraktselskapet, og det tar vanligvis opptil ett døgn etter at den er sendt.\n\nHer er lenken igjen: {sporing}\n\nVirker den fortsatt ikke i morgen, svar på denne mailen, så sjekker vi med fraktselskapet.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nSporingen blir aktiv når pakken er skannet første gang hos fraktselskapet, og det tar vanligvis opptil ett døgn etter at den er sendt.\n\nHer er lenken igjen: {sporing}\n\nVirker den fortsatt ikke i morgen, svar på denne mailen, så sjekker vi med fraktselskapet.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Levering",
    "id": "forsinket",
    "tittel": "Pakken er forsinket",
-   "tekst": "Hei {fornavn}!\n\nBeklager at pakken din ({ordre}) ikke har kommet ennå. Vi sjekker saken med fraktselskapet nå og gir deg beskjed så fort vi vet mer, senest innen {frist}.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nBeklager at pakken din ({ordre}) ikke har kommet ennå. Vi sjekker saken med fraktselskapet nå og gir deg beskjed så fort vi vet mer, senest innen {frist}.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Levering",
    "id": "venter30",
    "tittel": "Lei av å vente, vil ha pengene tilbake",
-   "tekst": "Hei {fornavn}!\n\nJeg forstår godt at det er kjedelig å vente, og beklager at det tar tid. {vare} i bestillingen din {ordre} er på vei til oss og sendes til deg så fort den er her ({leveringstid}).\n\nHvis du vil beholde bestillingen, gir vi deg en rabattkode på 30 % som du kan bruke på ett kjøp hos oss: {rabattkode}\n\nVil du heller ha pengene tilbake, er det helt greit. Da kansellerer vi bestillingen og refunderer til samme betalingsmåte. Bare svar på denne mailen.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nJeg forstår godt at det er kjedelig å vente, og beklager at det tar tid. {vare} i bestillingen din {ordre} er på vei til oss og sendes til deg så fort den er her ({leveringstid}).\n\nHvis du vil beholde bestillingen, gir vi deg en rabattkode på 30 % som du kan bruke på ett kjøp hos oss: {rabattkode}\n\nVil du heller ha pengene tilbake, er det helt greit. Da kansellerer vi bestillingen og refunderer til samme betalingsmåte. Bare svar på denne mailen.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Levering",
    "id": "utland",
    "tittel": "Levering til utlandet",
-   "tekst": "Hei {fornavn}!\n\nJa, vi sender til utvalgte land i Europa og til USA. Frakten er gratis, og til Europa er toll og avgifter inkludert, så du betaler ingenting ved levering. Leveringstiden er 5–8 virkedager fra vi sender.\n\nDu ser totalprisen i kassen før du betaler.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nJa, vi sender til utvalgte land i Europa og til USA. Frakten er gratis, og til Europa er toll og avgifter inkludert, så du betaler ingenting ved levering. Leveringstiden er 5–8 virkedager fra vi sender.\n\nDu ser totalprisen i kassen før du betaler.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Retur og bytte",
    "id": "retur",
    "tittel": "Vil returnere og få pengene tilbake",
-   "tekst": "Hei {fornavn}!\n\nSå leit at den ikke passet helt. Du har 14 dagers angrerett fra dagen etter at du fikk varen. Slik returnerer du:\n\n1. Pakk varen godt, gjerne i originalemballasjen og med lappene på.\n2. Legg ved navn, e-posten du bestilte med og ordrenummeret ({ordre}).\n3. Send pakken med Helthjem til postkassen på denne adressen:\nCNB AS\nAbildsøfaret 18\n1187 Oslo\n\nFrakten betaler du selv. Ta vare på kvitteringen.\n\nVi tilbakebetaler til samme betalingsmåte du brukte, så snart vi har mottatt varen.\n\nVil du heller bytte størrelse? Bare si fra.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nSå leit at den ikke passet helt. Du har 14 dagers angrerett fra dagen etter at du fikk varen. Slik returnerer du:\n\n1. Pakk varen godt, gjerne i originalemballasjen og med lappene på.\n2. Legg ved navn, e-posten du bestilte med og ordrenummeret ({ordre}).\n3. Send pakken med Helthjem til postkassen på denne adressen:\nCNB AS\nAbildsøfaret 18\n1187 Oslo\n\nFrakten betaler du selv. Ta vare på kvitteringen.\n\nVi tilbakebetaler til samme betalingsmåte du brukte, så snart vi har mottatt varen.\n\nVil du heller bytte størrelse? Bare si fra.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Retur og bytte",
    "id": "bytte",
    "tittel": "Vil bytte størrelse",
-   "tekst": "Hei {fornavn}!\n\nSelvfølgelig kan du bytte. Slik gjør du det:\n\n1. Legg ved navn, e-posten du bestilte med og ordrenummeret ({ordre}).\n2. Send pakken med Helthjem til postkassen på denne adressen:\nCNB AS\nAbildsøfaret 18\n1187 Oslo\n3. Når vi har mottatt varen, gir vi deg beskjed. Da bestiller du ny størrelse på cesarnoirblix.com, og du får pengene for den første tilbake.\n\nFrakten for returen betaler du selv.\n\nUsikker på størrelsen? Fortell oss hvor den satt, så hjelper vi deg å velge riktig.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nSelvfølgelig kan du bytte. Slik gjør du det:\n\n1. Legg ved navn, e-posten du bestilte med og ordrenummeret ({ordre}).\n2. Send pakken med Helthjem til postkassen på denne adressen:\nCNB AS\nAbildsøfaret 18\n1187 Oslo\n3. Når vi har mottatt varen, gir vi deg beskjed. Da bestiller du ny størrelse på cesarnoirblix.com, og du får pengene for den første tilbake.\n\nFrakten for returen betaler du selv.\n\nUsikker på størrelsen? Fortell oss hvor den satt, så hjelper vi deg å velge riktig.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Retur og bytte",
    "id": "mottatt",
    "tittel": "Retur mottatt, pengene er på vei",
-   "tekst": "Hei {fornavn}!\n\nVi har mottatt returen din for {ordre}, og pengene er tilbakebetalt til samme betalingsmåte som du brukte. Det kan ta noen virkedager før beløpet vises hos banken din.\n\nTakk for at du handlet hos oss!\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nVi har mottatt returen din for {ordre}, og pengene er tilbakebetalt til samme betalingsmåte som du brukte. Det kan ta noen virkedager før beløpet vises hos banken din.\n\nTakk for at du handlet hos oss!\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Retur og bytte",
    "id": "byttemottatt",
    "tittel": "Bytte mottatt, bestill ny størrelse",
-   "tekst": "Hei {fornavn}!\n\nVi har mottatt varen din, og alt er i orden. Du kan nå bestille ny størrelse på cesarnoirblix.com, og pengene for den første er tilbakebetalt til samme betalingsmåte.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nVi har mottatt varen din, og alt er i orden. Du kan nå bestille ny størrelse på cesarnoirblix.com, og pengene for den første er tilbakebetalt til samme betalingsmåte.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Retur og bytte",
    "id": "ingenrefusjon",
    "tittel": "Har ikke fått pengene tilbake",
-   "tekst": "Hei {fornavn}!\n\nTakk for at du sa fra. Jeg sjekker returen din for {ordre} nå.\n\nHar vi mottatt varen, er pengene sendt til samme betalingsmåte som du brukte, og det kan ta noen virkedager før de vises. Er den ikke kommet frem, sender du oss gjerne kvitteringen fra innleveringen, så finner vi ut av det.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nTakk for at du sa fra. Jeg sjekker returen din for {ordre} nå.\n\nHar vi mottatt varen, er pengene sendt til samme betalingsmåte som du brukte, og det kan ta noen virkedager før de vises. Er den ikke kommet frem, sender du oss gjerne kvitteringen fra innleveringen, så finner vi ut av det.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Feil på vare",
    "id": "skadet",
    "tittel": "Feil eller skade på varen (be om bilde)",
-   "tekst": "Hei {fornavn}!\n\nSå kjedelig, det beklager vi. Kan du sende oss et par bilder som viser feilen? Da ordner vi det raskt.\n\nNår det er en feil på varen, dekker vi frakten.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nSå kjedelig, det beklager vi. Kan du sende oss et par bilder som viser feilen? Da ordner vi det raskt.\n\nNår det er en feil på varen, dekker vi frakten.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Feil på vare",
    "id": "reklamasjonok",
    "tittel": "Reklamasjon godkjent",
-   "tekst": "Hei {fornavn}!\n\nTakk for bildene. Vi ser feilen, og det skal du selvfølgelig ikke betale for. Du kan velge mellom:\n\n• en ny vare i samme størrelse\n• pengene tilbake\n\nSi fra hva du vil ha. Send varen med Helthjem til postkassen på adressen under, og send oss kvitteringen, så får du fraktkostnaden tilbake:\nCNB AS\nAbildsøfaret 18\n1187 Oslo\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nTakk for bildene. Vi ser feilen, og det skal du selvfølgelig ikke betale for. Du kan velge mellom:\n\n• en ny vare i samme størrelse\n• pengene tilbake\n\nSi fra hva du vil ha. Send varen med Helthjem til postkassen på adressen under, og send oss kvitteringen, så får du fraktkostnaden tilbake:\nCNB AS\nAbildsøfaret 18\n1187 Oslo\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Feil på vare",
    "id": "feilvare",
    "tittel": "Fikk feil vare eller størrelse",
-   "tekst": "Hei {fornavn}!\n\nBeklager, her har det skjedd en feil hos oss. Vi sender deg riktig vare så fort som mulig. Den du fikk ved en feil sender du med Helthjem til postkassen på adressen under. Send oss kvitteringen, så får du fraktkostnaden tilbake:\nCNB AS\nAbildsøfaret 18\n1187 Oslo\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nBeklager, her har det skjedd en feil hos oss. Vi sender deg riktig vare så fort som mulig. Den du fikk ved en feil sender du med Helthjem til postkassen på adressen under. Send oss kvitteringen, så får du fraktkostnaden tilbake:\nCNB AS\nAbildsøfaret 18\n1187 Oslo\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Bestilling",
    "id": "endre",
    "tittel": "Vil endre eller avbestille",
-   "tekst": "Hei {fornavn}!\n\nTakk for at du sa fra så raskt. Jeg sjekker om bestillingen din {ordre} er sendt.\n\nEr den ikke sendt, endrer eller kansellerer vi den for deg. Er den allerede på vei, kan du returnere den når du har fått den, og få pengene tilbake.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nTakk for at du sa fra så raskt. Jeg sjekker om bestillingen din {ordre} er sendt.\n\nEr den ikke sendt, endrer eller kansellerer vi den for deg. Er den allerede på vei, kan du returnere den når du har fått den, og få pengene tilbake.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Bestilling",
    "id": "adresse",
    "tittel": "Feil leveringsadresse",
-   "tekst": "Hei {fornavn}!\n\nTakk for beskjed. Hvis bestillingen din {ordre} ikke er sendt ennå, oppdaterer vi adressen. Send oss gjerne hele den riktige adressen, så fikser vi det.\n\nEr pakken allerede sendt, kan du ofte endre leveringen selv via sporingslenken.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nTakk for beskjed. Hvis bestillingen din {ordre} ikke er sendt ennå, oppdaterer vi adressen. Send oss gjerne hele den riktige adressen, så fikser vi det.\n\nEr pakken allerede sendt, kan du ofte endre leveringen selv via sporingslenken.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Bestilling",
    "id": "rabatt",
    "tittel": "Rabattkoden virket ikke",
-   "tekst": "Hei {fornavn}!\n\nAlle får automatisk 10 % på hele bestillingen på cesarnoirblix.com. Studentrabatten gir 20 % på hele bestillingen. Rabatter kan ikke kombineres, så det er alltid den største som gjelder.\n\nJeg har sjekket bestillingen din {ordre} og {rabattsvar}.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nAlle får automatisk 10 % på hele bestillingen på cesarnoirblix.com. Studentrabatten gir 20 % på hele bestillingen. Rabatter kan ikke kombineres, så det er alltid den største som gjelder.\n\nJeg har sjekket bestillingen din {ordre} og {rabattsvar}.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Spørsmål før kjøp",
    "id": "storrelse",
    "tittel": "Hvilken størrelse skal jeg velge?",
-   "tekst": "Hei {fornavn}!\n\nGodt spørsmål! Hvis du forteller oss høyden din, vekten din og hvilken størrelse du vanligvis bruker, gir vi deg et konkret råd.\n\nEr du usikker, kan du trygt bestille. Du kan bytte størrelse hvis den ikke sitter som den skal.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nGodt spørsmål! Hvis du forteller oss høyden din, vekten din og hvilken størrelse du vanligvis bruker, gir vi deg et konkret råd.\n\nEr du usikker, kan du trygt bestille. Du kan bytte størrelse hvis den ikke sitter som den skal.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Spørsmål før kjøp",
    "id": "lager",
    "tittel": "Når kommer varen tilbake på lager?",
-   "tekst": "Hei {fornavn}!\n\nTakk for at du spør! {vare} kommer tilbake {når}. Meld deg på nyhetsbrevet på cesarnoirblix.com, så får du beskjed først.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nTakk for at du spør! {vare} kommer tilbake {når}. Meld deg på nyhetsbrevet på cesarnoirblix.com, så får du beskjed først.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   },
   {
    "gruppe": "Annet",
    "id": "samarbeid",
    "tittel": "Samarbeid, influencer eller presse",
-   "tekst": "Hei {fornavn}!\n\nTusen takk for at du tok kontakt! Jeg har sendt henvendelsen din videre til grunnleggerne våre, som tar kontakt hvis det passer.\n\nHilsen Linn\nCNB kundeservice"
+   "tekst": "Hei {fornavn}!\n\nTusen takk for at du tok kontakt! Jeg har sendt henvendelsen din videre til grunnleggerne våre, som tar kontakt hvis det passer.\n\nMed vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com"
   }
  ],
  "ikke_svar": [
