@@ -231,6 +231,12 @@ async function ikkeISalg(): Promise<string[]> { return JSON.parse((await getKv("
 const viserIkkeISalg = (navn: unknown, liste: string[]) => liste.some((v) => String(navn || "").toLowerCase().includes(v.toLowerCase()));
 // Testplaner: få grupper med nok penger hver, så TikTok får data nok til å lære.
 const MAKS_GRUPPER = 3, MIN_KR_GRUPPE = 500;
+// Budsjettene du har satt i planen i appen (kr/dag per annonse). 0 eller tomt felt = ta ut den gruppa. Under 500 kr heves til 500.
+function brukBudsjett(plan: any, liste: unknown) {
+  if (!Array.isArray(liste)) return;
+  plan.celler = plan.celler.map((c: any, i: number) => { const v = liste[i]; if (v === null || v === undefined || v === "") return c; const n = Math.round(Number(v)); return n > 0 ? { ...c, budsjett: Math.max(MIN_KR_GRUPPE, n) } : null; }).filter(Boolean);
+  plan.per_dag = plan.celler.reduce((a: number, c: any) => a + c.budsjett, 0);
+}
 
 // Lenke per land: alltid cesarnoirblix.com, med riktig språk og valuta for landet.
 const SPRAK_URL: Record<string, string> = { NO: "", SE: "/sv", DK: "/da", FI: "/fi", DE: "/de", AT: "/de", CH: "/de", NL: "/nl", BE: "/nl", FR: "/fr", GB: "/en", IE: "/en", US: "/en-us" };
@@ -769,7 +775,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const vekt = (c: any) => c.status === "vinner" ? (c.sterk ? 3 : 2) : 1;
       const sum = valgt.reduce((a, c) => a + vekt(c), 0) || 1;
       const celler = valgt.map((c) => {
-        const budsjett = Math.max(MIN_KR_GRUPPE, Math.floor((dagKr * vekt(c)) / sum / 10) * 10);
+        const budsjett = Number(b.per_gruppe) > 0 ? Math.max(MIN_KR_GRUPPE, Math.round(Number(b.per_gruppe))) : Math.max(MIN_KR_GRUPPE, Math.floor((dagKr * vekt(c)) / sum / 10) * 10);
         const merke = c.status === "vinner" ? "Vinner, får mer penger. " : c.status === "ny" && !c.fast ? "" : c.status === "usikker" ? "Usikker, testes igjen. " : "";
         return { navn: c.navn, land: c.land, alder: c.alder, kjonn: c.kjonn, modus: c.modus, status: c.status, budsjett, lokasjon: LAND[c.land].id, hvorfor: `${merke}${c.tekst} ${c.hvorfor}`.trim() };
       });
@@ -834,6 +840,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const test = hva === "meta_test_oppsett";
       const plan = JSON.parse((await getKv("meta_plan")) || "null") || (test ? { celler: [META_POOL[0]].map((c) => ({ ...c, budsjett: MIN_KR_GRUPPE })), videoer: [], tekster: ["test"], status: "venter" } : null);
       if (!plan || plan.status !== "venter") return json({ feil: "Ingen Meta-plan venter." }, 400);
+      if (!test) { brukBudsjett(plan, b.budsjett); if (!plan.celler.length) return json({ feil: "Alle annonsene er tatt ut av planen." }, 400); }
       const stopp = await ikkeISalg();
       plan.videoer = (plan.videoer || []).filter((v: any) => !erVariant(v.navn) && !viserIkkeISalg(v.navn, stopp));
       if (!plan.videoer.length && !test) return json({ feil: "Planen har ingen videoer (varianter og varer som ikke er i salg er tatt ut)." }, 400);
@@ -897,6 +904,8 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
     if (hva === "godkjenn_plan") {
       const plan = JSON.parse((await getKv("plan")) || "null");
       if (!plan || plan.status !== "venter") return json({ feil: "Ingen plan venter." }, 400);
+      brukBudsjett(plan, b.budsjett);
+      if (!plan.celler.length) return json({ feil: "Alle annonsene er tatt ut av planen." }, 400);
       const stopp = await ikkeISalg();
       plan.videoer = (plan.videoer || []).filter((v: any) => !erVariant(v.navn) && !viserIkkeISalg(v.navn, stopp));
       if (!plan.videoer.length) return json({ feil: "Planen har ingen videoer (TikTok-varianter og varer som ikke er i salg er tatt ut)." }, 400);
