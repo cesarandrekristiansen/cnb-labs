@@ -297,7 +297,7 @@ async function importer(start: boolean) {
   const ny = { side: list.nextPageToken || "", antall: st.antall + (list.threads || []).length, ferdig: !list.nextPageToken, anslag: list.resultSizeEstimate };
   await setKv("ks_import", JSON.stringify(ny));
   const alle = await lagre(saker);
-  return { ...ny, saker: ny.ferdig ? alle : undefined };
+  return { ...ny, saker: alle };
 }
 
 // ---------- sending ----------

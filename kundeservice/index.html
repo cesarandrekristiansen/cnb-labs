@@ -334,8 +334,10 @@ async function hent(stille){
 async function importer(forst){
   if(henter) return; henter=true; importInfo={antall:0}; render();
   try{
-    let r=await api({hva:"importer",start:forst});
-    while(!r.ferdig){ importInfo=r; renderSync(); r=await api({hva:"importer"}); }
+    // Én runde kan feile (tidsavbrudd hos Google/Supabase). Prøv samme runde igjen opptil 3 ganger før vi gir opp.
+    const runde=async start=>{ for(let f=0;;f++){ try{ return await api({hva:"importer",start}); }catch(e){ if(f>=2||/Logg inn/.test(e.message)) throw e; await new Promise(o=>setTimeout(o,4000)); } } };
+    let r=await runde(forst);
+    while(!r.ferdig){ importInfo=r; if(r.saker){ setSaker(r.saker); if(!openId) render(); } renderSync(); r=await runde(false); }
     importInfo=null; STATUS.importert=true; setSaker(r.saker||SAKER); STATUS.sist=Date.now(); toast(`Ferdig: ${r.antall} mailtråder gått gjennom`);
   }catch(e){ toast("Importen stoppet: "+e.message+". Trykk «Hent alle gamle saker» for å fortsette."); importInfo=null; }
   henter=false; render();
@@ -362,7 +364,7 @@ function render(){
 }
 function renderSync(){
   const el=$("#sync"); if(!el) return;
-  if(importInfo) el.innerHTML=`<span class="syncinfo">Henter gamle saker … ${importInfo.antall||0}${importInfo.anslag?" av ca. "+importInfo.anslag:""}</span>`;
+  if(importInfo) el.innerHTML=`<span class="syncinfo">Henter gamle saker … ${importInfo.antall||0}${importInfo.anslag>importInfo.antall?" av ca. "+importInfo.anslag:""}</span>`;
   else if(henter) el.innerHTML=`<span class="syncinfo">Henter mail …</span>`;
   else el.innerHTML=STATUS&&STATUS.gmail?`<button class="link" id="hentBtn">Hent mail${STATUS.sist?" · sist "+ago(STATUS.sist)+" siden":""}</button>`:"";
   const b=$("#hentBtn"); if(b) b.onclick=()=>hent();
