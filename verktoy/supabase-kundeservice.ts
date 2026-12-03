@@ -253,7 +253,7 @@ async function behandle(t: { id: string; historyId: string }, saker: Record<stri
     if (sak.status === "ferdig") return;
   }
   if (nyKundemelding && sisteErKunde) {
-    if (!sak.ordre) { try { sak.ordre = await ordreFor(epost, meldinger.map((x) => x.tekst).join(" ") + " " + sak.emne); } catch (e) { sak.ordre = { feil: String((e as Error).message) }; } }
+    if (!sak.ordre || (sak.ordre as any).feil) { try { sak.ordre = await ordreFor(epost, meldinger.map((x) => x.tekst).join(" ") + " " + sak.emne); } catch (e) { sak.ordre = { feil: String((e as Error).message) }; } }
     if (ctx.vurdert < ctx.maks) {
       ctx.vurdert++;
       const v: any = await vurder(sak);

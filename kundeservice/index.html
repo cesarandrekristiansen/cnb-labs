@@ -343,6 +343,10 @@ async function importer(forst){
   henter=false; render();
 }
 
+// Hvis Shopify svarte med feil da saken ble hentet (f.eks. før nøkkelen var på plass), prøv igjen når saken åpnes.
+async function sjekkOrdre(id){ const c=SAKER.find(x=>x.id===id); if(!c||!c.ordre||!c.ordre.feil) return;
+  try{ const r=await api({hva:"ordre",id}); upsert(r.sak); if(openId===id) renderCase(); }catch(e){} }
+
 // ---------- ramme ----------
 function render(){
   if(!TOK){ renderLogin(); return; }
@@ -425,7 +429,7 @@ function renderBoard(){
   if($("#lateBtn")) $("#lateBtn").onclick=()=>{filter=filter==="sen"?"alle":"sen";renderBoard();};
   if($("#flere")) $("#flere").onclick=()=>{visFerdig+=50;renderBoard();};
   document.querySelectorAll(".card").forEach(el=>{
-    el.onclick=()=>{openId=el.dataset.id;renderCase();};
+    el.onclick=()=>{openId=el.dataset.id;renderCase(); sjekkOrdre(openId);};
     el.ondragstart=e=>{e.dataTransfer.setData("text/plain",el.dataset.id);};
   });
   document.querySelectorAll(".col").forEach(col=>{
