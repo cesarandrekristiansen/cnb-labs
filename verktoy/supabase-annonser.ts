@@ -183,6 +183,53 @@ const metaDom = (r: any) => {
   if (roas >= META_BE && r.kjop >= 2) return { status: "vinner", tekst: t };
   return { status: "usikker", tekst: t };
 };
+// ---- Hva vi vet om Meta: hele Meta-historikken (Meta lagrer den selv), bare Meta-tall, egen null-grense 4,9. ----
+// Regnes ut på nytt hver natt av autopiloten (og når du åpner «Hva jeg vet»), lagres i annonse_kv «meta_kunnskap».
+const META_ALDER: Record<string, [number, number]> = { "18-24": [18, 24], "25-34": [25, 34], "35-44": [35, 44], "45-54": [45, 54], "55-64": [55, 64], "65+": [65, 65] };
+async function metaKunnskap(tving = false) {
+  const lagret = JSON.parse((await getKv("meta_kunnskap")) || "null");
+  if (!tving && lagret && Date.now() - Date.parse(lagret.laget) < 12 * 3600e3) return lagret;
+  const F = "spend,actions,action_values,impressions";
+  const hent = async (params: Record<string, string>) => { const ut: any[] = []; let after = ""; for (let i = 0; i < 20; i++) { const d = await meta(`/${META_KONTO}/insights`, { ...params, fields: F + (params.level === "ad" ? ",ad_id,ad_name,adset_name,campaign_name" : ""), date_preset: "maximum", limit: "500", ...(after ? { after } : {}) }); ut.push(...(d.data || [])); after = d.paging?.cursors?.after; if (!d.paging?.next) break; } return ut; };
+  const [alder, kjonn, land, plass, ads] = await Promise.all([
+    hent({ level: "account", breakdowns: "age" }), hent({ level: "account", breakdowns: "gender" }),
+    hent({ level: "account", breakdowns: "country" }), hent({ level: "account", breakdowns: "publisher_platform" }),
+    hent({ level: "ad" }),
+  ]);
+  const funn: any[] = [];
+  const legg = (dim: string, verdi: string, x: any) => {
+    const brukt = Number(x.spend || 0); if (!brukt) return;
+    const verdiKr = metaKjop(x.action_values), kjop = metaKjop(x.actions), fort = verdiKr / META_BE - brukt;
+    const f = funn.find((o) => o.dim === dim && o.verdi === verdi) || (funn.push({ dim, verdi, brukt: 0, salg: 0, kjop: 0, fort: 0 }), funn[funn.length - 1]);
+    f.brukt += brukt; f.salg += verdiKr; f.kjop += kjop; f.fort += fort;
+  };
+  const KJ: Record<string, string> = { male: "Menn", female: "Kvinner", unknown: "Ukjent" };
+  const LN: Record<string, string> = { NO: "Norge", SE: "Sverige", DK: "Danmark", FI: "Finland", DE: "Tyskland", GB: "Storbritannia", US: "USA" };
+  const PL: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", audience_network: "Audience Network", messenger: "Messenger", threads: "Threads" };
+  for (const x of alder) legg("Alder", x.age, x);
+  for (const x of kjonn) legg("Kjønn", KJ[x.gender] || x.gender, x);
+  for (const x of land) legg("Land", LN[x.country] || x.country, x);
+  for (const x of plass) legg("Plass", PL[x.publisher_platform] || x.publisher_platform, x);
+  for (const x of ads) { legg("Annonse", String(x.ad_name || x.ad_id).slice(0, 80), x); legg("Produkt", produkt(`${x.campaign_name} ${x.adset_name} ${x.ad_name}`), x); }
+  const ut = funn.map((o) => ({ dim: o.dim, verdi: o.verdi, brukt: Math.round(o.brukt), kjop: o.kjop, roas: o.brukt ? Math.round((o.salg / o.brukt) * 100) / 100 : 0, fortjeneste: Math.round(o.fort), per100: o.brukt ? Math.round((o.fort / o.brukt) * 100) : 0, sikkerhet: o.brukt >= 3000 && o.kjop >= 10 ? "sikker" : o.brukt >= 1000 ? "middels" : "lite data" }))
+    .filter((o) => o.dim !== "Annonse" || o.brukt >= 200)
+    .sort((a, b) => a.dim.localeCompare(b.dim) || b.per100 - a.per100);
+  const totalt = ads.reduce((a, x) => a + Number(x.spend || 0), 0);
+  const res = { laget: new Date().toISOString(), brukt: Math.round(totalt), be: META_BE, funn: ut };
+  await setKv("meta_kunnskap", JSON.stringify(res));
+  return res;
+}
+// Poeng for en Meta-målgruppe ut fra Meta-tallene: snitt av fortjeneste per 100 kr for alder, kjønn og land den treffer.
+function metaPoeng(c: any, kn: any) {
+  const F = (kn?.funn || []).filter((f: any) => f.sikkerhet !== "lite data");
+  const treff: any[] = [];
+  for (const [k, [a, b]] of Object.entries(META_ALDER)) if (!c.auto && a <= c.alder[1] && b >= c.alder[0]) { const f = F.find((x: any) => x.dim === "Alder" && x.verdi === k); if (f) treff.push(f); }
+  if (c.kjonn) { const f = F.find((x: any) => x.dim === "Kjønn" && x.verdi === (c.kjonn[0] === 2 ? "Kvinner" : "Menn")); if (f) treff.push(f); }
+  const lf = F.find((x: any) => x.dim === "Land" && x.verdi === ({ NO: "Norge", SE: "Sverige", DK: "Danmark" } as any)[c.land]); if (lf) treff.push(lf);
+  if (!treff.length) return { poeng: null, tekst: "" };
+  const poeng = Math.round(treff.reduce((s, f) => s + f.per100, 0) / treff.length);
+  return { poeng, tekst: `Meta-tall: ${treff.map((f) => `${f.dim.toLowerCase()} ${f.verdi} ${f.per100 > 0 ? "+" : ""}${f.per100} kr per 100 kr`).join(", ")}.` };
+}
 // Ingen Advantage+ kreative tillegg (Meta skal ikke endre videoene eller tekstene våre).
 // Meta har endret dette flere ganger, så vi prøver samlet «standard_enhancements» først og så hver funksjon for seg.
 const UT = { enroll_status: "OPT_OUT" };
@@ -381,6 +428,7 @@ async function autopilot(av: string) {
   } catch (e) { await logg("Meta-sjekk feilet", { feil: String((e as Error).message || e).slice(0, 200) }); }
   // Én gang per dag: lagre gårsdagens (og siste 7 dagers) resultater per annonse i databasen, så ingenting glemmes.
   const idag = dag(0);
+  if (Deno.env.get("META_TOKEN") && (await getKv("meta_snap_dag")) !== idag) { try { await metaKunnskap(true); await setKv("meta_snap_dag", idag); ut.push("Meta-kunnskap oppdatert"); } catch (e) { await logg("Meta-kunnskap feilet", { feil: String((e as Error).message || e).slice(0, 200) }); } }
   if ((await getKv("snap_dag")) !== idag) { try { const n = await snapshot(dag(7), dag(1)); await setKv("snap_dag", idag); ut.push(`Lagret ${n} resultat-rader`); } catch (e) { await logg("Lagring av resultater feilet", { feil: String((e as Error).message || e) }); } }
   // Testcellene i testkampanjen vurderes én og én (annonsegruppe-nivå).
   const kid = await getKv("test_kampanje");
@@ -644,7 +692,8 @@ ${html}`;
       const liste = JSON.parse((await getKv("mandagsliste")) || "null");
       const kn = await kunnskap().catch(() => null);
       const ma = await malAnnonse(String(b.adgroup_id || "1883089971056977"));
-      const tidligere = (ma?.ad_text_list || []).map((x: any) => x.ad_text);
+      const erMeta = b.plattform === "Meta"; // Meta-tekster lages uten TikTok-tall (TikTok og Meta lærer hver for seg)
+      const tidligere = erMeta ? [] : (ma?.ad_text_list || []).map((x: any) => x.ad_text);
       const tagg = JSON.parse((await getKv("tagger")) || "{}");
       const vidInfo = (b.videoer || []).map((v: any) => tagg[v.video_id] ? `${tagg[v.video_id].type}, ${tagg[v.video_id].produkt}, ${tagg[v.video_id].personer} pers, ${tagg[v.video_id].lys}` : v.navn);
       const prompt = `Du skriver bildetekster til ${b.plattform === "Meta" ? "Instagram- og Facebook-annonser" : "TikTok-annonser"} for CNB (Cesar Noir Blix), et lite norsk klesmerke drevet av to unge gutter. Produkter: slim bootcut selvedge-jeans (14,7 oz, 1329 kr, 1196 kr etter rabatt) og hettegensere (slitt med vilje for en røff vintage-look, 1049 kr, 944 kr etter rabatt). Kunder: norske gutter 18–34, også jenter som kjøper til kjæresten. Akkurat nå får alle 10 % på alt, trukket automatisk i kassen uten kode. Det er bare noen få av hver størrelse.
@@ -654,10 +703,10 @@ Tankene til eieren om disse videoene:
 
 Hva videoene viser: ${JSON.stringify(vidInfo).slice(0, 1200)}
 Tekster som allerede kjører: ${JSON.stringify(tidligere).slice(0, 600)}
-Det vi har lært: ${JSON.stringify((liste?.laerdom || []).slice(0, 8).map((l: any) => l.tekst)).slice(0, 1500)}
-Organisk TikTok (hva som gir views, ganger vanlig): ${JSON.stringify(((await organiskKunnskap().catch(() => null))?.funn || []).filter((f: any) => f.videoer >= 10).slice(0, 30).map((f: any) => `${f.dim} ${f.verdi}: ${f.ganger_vanlig}x, ${f.hold_2s}% etter 2s`)).slice(0, 1500)}
+${erMeta ? "" : "Det vi har lært: "}${erMeta ? "" : JSON.stringify((liste?.laerdom || []).slice(0, 8).map((l: any) => l.tekst)).slice(0, 1500)}
+${erMeta ? "" : "Organisk TikTok (hva som gir views, ganger vanlig): "}${erMeta ? "" : JSON.stringify(((await organiskKunnskap().catch(() => null))?.funn || []).filter((f: any) => f.videoer >= 10).slice(0, 30).map((f: any) => `${f.dim} ${f.verdi}: ${f.ganger_vanlig}x, ${f.hold_2s}% etter 2s`)).slice(0, 1500)}
 Publikum: ${JSON.stringify((await getKv("publikum")) || "").slice(0, 600)}
-Bevist med tall (fortjeneste per 100 kr brukt): ${JSON.stringify((kn?.funn || []).filter((f: any) => f.sikkerhet !== "lite data").map((f: any) => `${f.dim} ${f.verdi}: ${f.per100} kr`)).slice(0, 1200)}
+${b.plattform === "Meta" ? `Meta-annonser som har solgt best på Meta (navn: fortjeneste per 100 kr brukt): ${JSON.stringify(((await metaKunnskap().catch(() => null))?.funn || []).filter((f: any) => f.dim === "Annonse").slice(0, 8).map((f: any) => `${f.verdi}: ${f.per100} kr`)).slice(0, 800)}` : `Bevist med tall (fortjeneste per 100 kr brukt): ${JSON.stringify((kn?.funn || []).filter((f: any) => f.sikkerhet !== "lite data").map((f: any) => `${f.dim} ${f.verdi}: ${f.per100} kr`)).slice(0, 1200)}`}
 
 VIKTIGST: Teksten skal se ut som en vanlig norsk gutt på 20 skrev den som caption på sin egen TikTok. Ikke som en reklame. Folk scroller forbi alt som ser ut som en annonse.
 
@@ -814,10 +863,15 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
     if (hva === "meta_lag_plan") {
       // Meta-testplan: egne resultater fra Meta (null-grense 4,9). Maks 3 grupper, minst 500 kr/dag hver.
       const { R } = await metaTestResultater();
-      const vurdert = META_POOL.map((c) => ({ ...c, ...metaDom(R[c.navn]) }));
+      const kn = await metaKunnskap().catch(() => null);
+      const vurdert = META_POOL.map((c) => { const d: any = { ...c, ...metaDom(R[c.navn]) }; const p = metaPoeng(c, kn); d.poeng = p.poeng; if (p.tekst) d.tekst = `${d.tekst} ${p.tekst}`.trim();
+        // Ikke testet før, men Meta-historikken sier at denne målgruppen taper klart: ta den ut.
+        if (d.status === "ny" && p.poeng !== null && p.poeng < -40) d.status = "taper"; return d; });
       const tattUt = vurdert.filter((c) => c.status === "taper");
       const vinnere = vurdert.filter((c) => c.status === "vinner");
-      const rekke = [...vurdert.filter((c) => c.status === "usikker"), ...vurdert.filter((c) => c.status === "ny" && c.fast), ...vurdert.filter((c) => c.status === "ny" && !c.fast)];
+      const p0 = (c: any) => (c.poeng === null || c.poeng === undefined ? 0 : c.poeng);
+      // Usikre først, så nye målgrupper sortert etter hva Meta-historikken sier (best først).
+      const rekke = [...vurdert.filter((c) => c.status === "usikker").sort((a, b) => p0(b) - p0(a)), ...vurdert.filter((c) => c.status === "ny").sort((a, b) => p0(b) - p0(a) || (b.fast ? 1 : 0) - (a.fast ? 1 : 0))];
       const behold: any[] = []; for (const c of vinnere) for (const g of (R[c.navn]?.pa || [])) behold.push({ navn: c.navn, ...g });
       const N = Math.max(1, Math.min(MAKS_GRUPPER, Number(b.antall) || MAKS_GRUPPER));
       const perGruppe = Math.max(MIN_KR_GRUPPE, Math.round(Number(b.per_gruppe) || Math.floor(Number((await innst()).test_uke || 0) / 7 / N / 10) * 10));
@@ -1011,7 +1065,7 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       const h = JSON.parse((await getKv("publikum_historikk")) || "[]"); if (!h.length || h[0].dato !== p.dato) h.unshift(p); else h[0] = p; await setKv("publikum_historikk", JSON.stringify(h.slice(0, 104)));
       return json({ ok: true });
     }
-    if (hva === "kunnskap") return json({ ...(await kunnskap()), organisk: await organiskKunnskap().catch(() => null), laerdommer: await laerdommer() });
+    if (hva === "kunnskap") return json({ ...(await kunnskap()), organisk: await organiskKunnskap().catch(() => null), laerdommer: await laerdommer(), meta: Deno.env.get("META_TOKEN") ? await metaKunnskap(!!b.ny).catch((e) => ({ feil: String((e as Error).message || e) })) : null });
     if (hva === "laerdommer") return json({ laerdommer: await laerdommer(b.plattform ? String(b.plattform) : undefined) });
     if (hva === "ikke_i_salg") {
       if (Array.isArray(b.liste)) await setKv("ikke_i_salg", JSON.stringify(b.liste.map((x: unknown) => String(x).trim()).filter(Boolean).slice(0, 50)));
