@@ -270,6 +270,12 @@ async function behandle(t: { id: string; historyId: string }, saker: Record<stri
 function kontaktskjemaNavn(sak: Sak) {
   const t = sak.meldinger.find((x) => x.fra === "kunde")?.tekst || "";
   if (!/contact form|kontaktskjema/i.test(t) && !/shopify/i.test(sak.kunde)) return;
+  // Påmelding til ventelista (bare land, telefon og hvilke plagg) trenger ikke svar.
+  if (/\nVenteliste:\s*\n/i.test(t) && !/\n(Body|Melding|Kommentar|Comment):\s*\n/i.test(t)) {
+    sak.kunde = "Venteliste" + ((t.match(/\nTelefon:\s*\n\s*([^\n]+)/i) || [])[1] ? " (" + t.match(/\nTelefon:\s*\n\s*([^\n]+)/i)![1].trim() + ")" : "");
+    if (!sak.forsteSvar && sak.status !== "ferdig" && !sak.notater.some((n) => /venteliste/i.test(n))) { sak.status = "ferdig"; sak.ikkeSvar = true; sak.utkast = ""; sak.notater.push("Lukket automatisk: påmelding til venteliste"); }
+    return;
+  }
   const m = t.match(/(?:^|\n)\s*(?:Name|Navn):?\s*\n?\s*([^\n]{2,60})/i);
   if (m && !/^(Email|E-post|Phone|Telefon):?$/i.test(m[1].trim())) sak.kunde = m[1].trim();
 }
