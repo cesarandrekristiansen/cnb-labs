@@ -932,10 +932,14 @@ Svar KUN med JSON: {"tekster":["...","...","...","...","..."],"kort":"én setnin
       }
       const laget: any[] = [];
       let tl = 0, fortsett = false;
+      // EU-land (Sverige, Danmark) krever at annonsen sier hvem som annonserer og betaler (DSA). Vi bruker navnet på Facebook-siden.
+      const EU = ["SE", "DK", "FI", "DE"];
+      let sideNavn = "";
+      if (plan.celler.some((c: any) => EU.includes(c.land))) sideNavn = String((await meta(`/${mal.page_id}`, { fields: "name" }).catch(() => ({}))).name || "Cesar Noir Blix");
       for (const c of plan.celler) {
         if (fortsett) break;
         const fr = test ? null : (plan.fremdrift.celler[c.navn] ||= { adset_id: finnes[c.navn]?.id || null, annonser: {} });
-        const gruppe = { name: `${dato} · ${c.navn}`, campaign_id: String(kid), daily_budget: String(Math.round(c.budsjett * 100)), billing_event: "IMPRESSIONS", optimization_goal: "OFFSITE_CONVERSIONS", bid_strategy: "LOWEST_COST_WITHOUT_CAP", promoted_object: JSON.stringify({ pixel_id: mal.pixel_id, custom_event_type: "PURCHASE" }), targeting: JSON.stringify(metaTargeting(c)), status: "ACTIVE" };
+        const gruppe = { name: `${dato} · ${c.navn}`, campaign_id: String(kid), daily_budget: String(Math.round(c.budsjett * 100)), billing_event: "IMPRESSIONS", optimization_goal: "OFFSITE_CONVERSIONS", bid_strategy: "LOWEST_COST_WITHOUT_CAP", promoted_object: JSON.stringify({ pixel_id: mal.pixel_id, custom_event_type: "PURCHASE" }), targeting: JSON.stringify(metaTargeting(c)), status: "ACTIVE", ...(EU.includes(c.land) ? { dsa_beneficiary: sideNavn, dsa_payor: sideNavn } : {}) };
         if (fr && !fr.adset_id) { const g = await meta(`/${META_KONTO}/adsets`, {}, gruppe); fr.adset_id = String(g.id); await setKv("meta_plan", JSON.stringify(plan)); }
         if (test) await prov(`gruppe ${c.navn}`, () => meta(`/${META_KONTO}/adsets`, {}, { ...gruppe, ...V }));
         const gid = test ? null : String(fr.adset_id);
