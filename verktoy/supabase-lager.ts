@@ -2,6 +2,8 @@
 // Leser en faktura fra fabrikken, legger den under «Kommer inn» og setter ny leveringstid
 // i størrelsesnavnene i Shopify (f.eks. «30x32 (forhåndsbestilling 2–3 uker)»).
 // Lim inn i Supabase → Edge Functions → «lager». Skru AV «Verify JWT» (appen bruker sin egen kode, x-cnb).
+// Shopify-appen trenger read/write_products, read/write_translations, read_locales og read/write_metaobjects
+// (jeans-størrelsene er koblet til Shopify sine standardstørrelser, så teksten ligger i et metaobjekt).
 // Secrets: CNB_APP_HASH og ANTHROPIC_API_KEY (finnes fra før), SHOPIFY_SHOP (kbxw06-i1.myshopify.com)
 // og enten SHOPIFY_CLIENT_ID + SHOPIFY_CLIENT_SECRET (app fra Shopify Dev Dashboard) eller SHOPIFY_TOKEN.
 // Data lagres i tabellen annonse_kv (nøkkel «lager_forsendelser»), samme tabell som annonser-funksjonen bruker.
@@ -119,24 +121,27 @@ const strAv = (navn: string) => navn.replace(/\s*\(.*\)\s*$/, "").trim();
 const nyttRom = (tekst: string, tid: string) => tekst.replace(ROM, tid.replace(/\s*uker$/, ""));
 
 async function hentProdukt(handle: string) {
-  const d = await gql(`query($q:String!){ products(first:1, query:$q){ nodes{ id handle options{ id name optionValues{ id name } } } } }`, { q: "handle:" + handle });
+  const d = await gql(`query($q:String!){ products(first:1, query:$q){ nodes{ id handle options{ id name optionValues{ id name linkedMetafieldValue } } } } }`, { q: "handle:" + handle });
   return (d.products?.nodes || []).find((x: any) => x.handle === handle) || null;
 }
-async function oversettelser(id: string) {
+// Tekst og oversettelser for ett felt: størrelsesverdi («name») eller, når størrelsen er koblet til Shopify sine
+// standardstørrelser, metaobjektet bak den («label»). res = ID-en som teksten faktisk ligger på.
+async function oversettelser(res: string, felt: string) {
   const d = await gql(`query($id:ID!){ shopLocales{ locale primary }
-    translatableResource(resourceId:$id){ translatableContent{ key digest } } }`, { id });
+    translatableResource(resourceId:$id){ translatableContent{ key digest } } }`, { id: res });
   const locales = (d.shopLocales || []).filter((l: any) => !l.primary).map((l: any) => l.locale);
   const t: Record<string, string> = {};
   for (const loc of locales) {
-    const x = await gql(`query($id:ID!,$l:String!){ translatableResource(resourceId:$id){ translations(locale:$l){ key value } } }`, { id, l: loc });
-    const v = (x.translatableResource?.translations || []).find((y: any) => y.key === "name");
+    const x = await gql(`query($id:ID!,$l:String!){ translatableResource(resourceId:$id){ translations(locale:$l){ key value } } }`, { id: res, l: loc });
+    const v = (x.translatableResource?.translations || []).find((y: any) => y.key === felt);
     if (v?.value) t[loc] = v.value;
   }
-  const digest = (d.translatableResource?.translatableContent || []).find((c: any) => c.key === "name")?.digest || null;
+  const digest = (d.translatableResource?.translatableContent || []).find((c: any) => c.key === felt)?.digest || null;
   return { t, digest };
 }
 
-// Setter ny tekst på størrelsene. navn: {"Jeans 30x32": "2–3 uker"}. Returnerer hva som ble endret (med gammel tekst, for angre).
+// Setter ny tekst på størrelsene. nye: {"Jeans 30x32": "2–3 uker"}. Returnerer hva som ble endret (med gammel tekst, for angre).
+// fast (ved angre): {[verdi-id]: gammel tekst, ["forv:"+id]: teksten vi satte, ["ov:"+id+":"+språk]: gammel oversettelse}
 async function settLeveringstid(nye: Record<string, string>, fast?: Record<string, string>) {
   const endret: any[] = [], hoppet: any[] = [];
   for (const [prod, handle] of Object.entries(PRODUKT)) {
@@ -145,7 +150,6 @@ async function settLeveringstid(nye: Record<string, string>, fast?: Record<strin
     const p = await hentProdukt(handle);
     if (!p) { keys.forEach((k) => hoppet.push({ key: k, grunn: "Fant ikke produktet i Shopify" })); continue; }
     const opt = p.options.find((o: any) => /størrelse|size/i.test(o.name)) || p.options[0];
-    const oppd: { id: string; name: string }[] = [];
     const meta: any[] = [];
     for (const k of keys) {
       const str = k.slice(prod.length + 1);
@@ -157,26 +161,39 @@ async function settLeveringstid(nye: Record<string, string>, fast?: Record<strin
       else if (ROM.test(v.name)) ny = nyttRom(v.name, nye[k]);
       else { hoppet.push({ key: k, grunn: `«${v.name}» har ingen leveringstid i navnet, så den er ikke endret` }); continue; }
       if (ny === v.name) { hoppet.push({ key: k, grunn: `Står allerede «${v.name}»` }); continue; }
-      oppd.push({ id: v.id, name: ny });
-      meta.push({ key: k, id: v.id, fra: v.name, til: ny, produkt: p.id, option: opt.id });
+      const mo = v.linkedMetafieldValue || null;
+      meta.push({ key: k, id: v.id, fra: v.name, til: ny, res: mo || v.id, felt: mo ? "label" : "name", mo });
     }
-    if (!oppd.length) continue;
-    // Les oversettelser FØR navnet endres, så vi vet hva som sto der.
-    for (const m of meta) m.ov = (await oversettelser(m.id)).t;
-    const d = await gql(`mutation($p:ID!,$o:OptionUpdateInput!,$v:[OptionValueUpdateInput!]){
-      productOptionUpdate(productId:$p, option:$o, optionValuesToUpdate:$v, variantStrategy:LEAVE_AS_IS){ userErrors{ field message } } }`,
-      { p: p.id, o: { id: opt.id }, v: oppd });
-    const fe = d.productOptionUpdate?.userErrors || [];
-    if (fe.length) { meta.forEach((m) => hoppet.push({ key: m.key, grunn: "Shopify: " + fe.map((e: any) => e.message).join(", ") })); continue; }
+    if (!meta.length) continue;
+    // Les oversettelser FØR teksten endres, så vi vet hva som sto der.
+    for (const m of meta) m.ov = (await oversettelser(m.res, m.felt)).t;
+    const ok: any[] = [];
+    // a) Størrelser koblet til Shopify sine standardstørrelser: teksten ligger i metaobjektet.
+    for (const m of meta.filter((x) => x.mo)) {
+      const d = await gql(`mutation($id:ID!,$m:MetaobjectUpdateInput!){ metaobjectUpdate(id:$id, metaobject:$m){ userErrors{ message } } }`,
+        { id: m.mo, m: { fields: [{ key: "label", value: m.til }] } });
+      const fe = d.metaobjectUpdate?.userErrors || [];
+      if (fe.length) hoppet.push({ key: m.key, grunn: "Shopify: " + fe.map((e: any) => e.message).join(", ") }); else ok.push(m);
+    }
+    // b) Vanlige størrelser: teksten ligger på produktet.
+    const vanlige = meta.filter((x) => !x.mo);
+    if (vanlige.length) {
+      const d = await gql(`mutation($p:ID!,$o:OptionUpdateInput!,$v:[OptionValueUpdateInput!]){
+        productOptionUpdate(productId:$p, option:$o, optionValuesToUpdate:$v, variantStrategy:LEAVE_AS_IS){ userErrors{ field message } } }`,
+        { p: p.id, o: { id: opt.id }, v: vanlige.map((m) => ({ id: m.id, name: m.til })) });
+      const fe = d.productOptionUpdate?.userErrors || [];
+      if (fe.length) vanlige.forEach((m) => hoppet.push({ key: m.key, grunn: "Shopify: " + fe.map((e: any) => e.message).join(", ") }));
+      else ok.push(...vanlige);
+    }
     // Oversettelser (f.eks. engelsk «pre-order, ships in 1–2 weeks»): bytt tidsrommet der også.
-    for (const m of meta) {
+    for (const m of ok) {
       m.ovFeil = [];
       const sprak = Object.keys(m.ov).filter((l) => (fast && fast["ov:" + m.id + ":" + l]) || ROM.test(m.ov[l]));
       if (!sprak.length) { endret.push(m); continue; }
-      const { digest } = await oversettelser(m.id);
-      const tr = sprak.map((l) => ({ locale: l, key: "name", value: fast && fast["ov:" + m.id + ":" + l] ? fast["ov:" + m.id + ":" + l] : nyttRom(m.ov[l], nye[m.key]), translatableContentDigest: digest }));
+      const { digest } = await oversettelser(m.res, m.felt);
+      const tr = sprak.map((l) => ({ locale: l, key: m.felt, value: fast && fast["ov:" + m.id + ":" + l] ? fast["ov:" + m.id + ":" + l] : nyttRom(m.ov[l], nye[m.key]), translatableContentDigest: digest }));
       if (!digest) { m.ovFeil = sprak; endret.push(m); continue; }
-      const r = await gql(`mutation($id:ID!,$t:[TranslationInput!]!){ translationsRegister(resourceId:$id, translations:$t){ userErrors{ message } } }`, { id: m.id, t: tr });
+      const r = await gql(`mutation($id:ID!,$t:[TranslationInput!]!){ translationsRegister(resourceId:$id, translations:$t){ userErrors{ message } } }`, { id: m.res, t: tr });
       if ((r.translationsRegister?.userErrors || []).length) m.ovFeil = sprak;
       m.ovNy = Object.fromEntries(tr.map((x) => [x.locale, x.value]));
       endret.push(m);
