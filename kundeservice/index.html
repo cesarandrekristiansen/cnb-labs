@@ -334,8 +334,8 @@ async function hent(stille){
 async function importer(forst){
   if(henter) return; henter=true; importInfo={antall:0}; render();
   try{
-    // Én runde kan feile (tidsavbrudd hos Google/Supabase). Prøv samme runde igjen opptil 3 ganger før vi gir opp.
-    const runde=async start=>{ for(let f=0;;f++){ try{ return await api({hva:"importer",start}); }catch(e){ if(f>=2||/Logg inn/.test(e.message)) throw e; await new Promise(o=>setTimeout(o,4000)); } } };
+    // Én runde kan feile, oftest fordi Gmail bare tåler et visst antall oppslag i minuttet. Vent litt og prøv samme runde igjen.
+    const runde=async start=>{ for(let f=0;;f++){ try{ return await api({hva:"importer",start}); }catch(e){ if(f>=4||/Logg inn/.test(e.message)) throw e; toast("Gmail trenger en liten pause, prøver igjen …"); await new Promise(o=>setTimeout(o,20000*(f+1))); } } };
     let r=await runde(forst);
     while(!r.ferdig){ importInfo=r; if(r.saker){ setSaker(r.saker); if(!openId) render(); } renderSync(); r=await runde(false); }
     importInfo=null; STATUS.importert=true; setSaker(r.saker||SAKER); STATUS.sist=Date.now(); toast(`Ferdig: ${r.antall} mailtråder gått gjennom`);
