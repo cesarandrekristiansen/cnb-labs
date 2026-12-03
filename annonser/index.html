@@ -218,7 +218,7 @@ function metaVet(m) {
   if (m.feil) return `<h2 style="margin-top:24px">Meta</h2><p class="note bad">Fikk ikke hentet Meta-tallene: ${esc(m.feil)}</p>`;
   const ikon = {sikker: 'Sikker', middels: 'Middels', 'lite data': 'Lite data'};
   const dims = ['Alder', 'Kjønn', 'Land', 'Plass', 'Produkt', 'Annonse'].filter((d) => m.funn.some((f) => f.dim === d));
-  return `<h2 style="margin-top:24px">Meta (Instagram og Facebook)</h2><p class="hint">Hele Meta-historikken, ${kr(m.brukt)} brukt. Bare Meta-tall, egen null-grense ${String(m.be).replace('.', ',')}. Oppdateres hver natt. Meta-planen velger målgrupper ut fra dette, og TikTok-tallene brukes ikke her.</p>` +
+  return `<h2 style="margin-top:24px">Meta (Instagram og Facebook)</h2><p class="hint">Hele Meta-historikken, ${kr(m.brukt)} brukt. Bare Meta-tall, egen null-grense ${String(m.be).replace('.', ',')}. Snitt for hele kontoen: ${m.snitt > 0 ? '+' : ''}${m.snitt ?? '?'} kr per 100 kr. Meta-planen velger målgrupper som har gjort det bedre enn snittet. Oppdateres hver natt. Meta-planen velger målgrupper ut fra dette, og TikTok-tallene brukes ikke her.</p>` +
     dims.map((d) => `<p class="k-l" style="margin-top:14px">${esc(d)}</p>` + m.funn.filter((f) => f.dim === d).slice(0, d === 'Annonse' ? 12 : 20).map((f) => `<div class="row"><span class="n">${esc(f.verdi)}</span><span class="badge ${f.sikkerhet === 'lite data' ? '' : f.per100 >= 0 ? 'good' : 'bad'}">${f.per100 > 0 ? '+' : ''}${f.per100} kr</span><span class="nums"><span>Brukt <b>${kr(f.brukt)}</b></span><span>Kjøp <b>${nf(f.kjop)}</b></span><span>ROAS <b>${dec(f.roas, 2)}</b></span><span>${ikon[f.sikkerhet]}</span></span></div>`).join('')).join('');
 }
 function orgHtml(o) {
