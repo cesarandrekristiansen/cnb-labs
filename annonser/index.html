@@ -251,7 +251,7 @@ async function initNye() {
     <details class="av"><summary>Avansert: mål-gruppe for «Kopier»-knappene</summary><div class="fld"><label for="ny-gr">Annonsegruppe</label><select id="ny-gr"><option>Henter grupper …</option></select></div></details>
     <div class="fld"><label for="ny-tanker">Tankene dine (valgfritt)</label><textarea id="ny-tanker" placeholder="F.eks.: nye hettegensere, vil nå jenter som kjøper til kjæresten, lett julegave-vibe. Jeg skriver tekstene ut fra dette."></textarea></div><input id="ny-tekst" type="hidden">
     <input id="ny-lenke" type="hidden">
-    <div class="fld"><label for="ny-antall">Hvor mange annonser (målgrupper) vil du kjøre?</label><select id="ny-antall">${[1,2,3,4,5,6,7].map((n) => `<option value="${n}"${n === 7 ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="fld"><label for="ny-antall">Hvor mange annonser (målgrupper) vil du kjøre?</label><select id="ny-antall">${[1,2,3].map((n) => `<option value="${n}"${n === 3 ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     <p class="hint" id="ny-anbef"></p>
     <div class="drop" id="ny-drop">Slipp videoer her, eller trykk for å velge<input id="ny-fil" type="file" accept="video/*" multiple hidden></div>
     <ol class="prog" id="ny-prog"></ol>
@@ -313,7 +313,7 @@ async function lastOpp(filer) {
   const tanker = (document.getElementById('ny-tanker') || {}).value || '';
   try { prog.insertAdjacentHTML('beforeend', '<li id="pg-tekst">Skriver annonsetekster …</li>'); const t = await kall({hva: 'skriv_tekster', tanker, videoer, adgroup_id: gid}); tekster = t.tekster || []; kort = t.kort || ''; document.getElementById('pg-tekst').textContent = 'Annonsetekster: klare ✓'; }
   catch (e) { const li = document.getElementById('pg-tekst'); if (li) li.textContent = 'Tekster: brukte de som kjører fra før (' + e.message + ')'; }
-  try { PLAN = (await kall({hva: 'lag_plan', videoer, tekster, tanker, lenke, antall: Number(document.getElementById('ny-antall').value) || 7})).plan; PLAN.kort = kort; NOTE = {t: `Testplan klar for ${videoer.length} video(er). Se planen under «Last opp nye videoer».`}; }
+  try { PLAN = (await kall({hva: 'lag_plan', videoer, tekster, tanker, lenke, antall: Number(document.getElementById('ny-antall').value) || 3})).plan; PLAN.kort = kort; NOTE = {t: `Testplan klar for ${videoer.length} video(er). Se planen under «Last opp nye videoer».`}; }
   catch (e) { NOTE = {t: 'Fikk ikke laget planen: ' + e.message, bad: true}; }
   render(); visPlan();
 }
