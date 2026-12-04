@@ -387,7 +387,11 @@ function renderOppsett(){
       <li>${ok(STATUS.shopify)} Shopify ${STATUS.shopify?"er koblet til":"svarer ikke"}</li>
       <li>${ok(STATUS.ai)} Svarutkast med AI ${STATUS.ai?"er på":"er av (malene brukes i stedet)"}</li>
       <li>${ok(STATUS.importert)} Gamle saker ${STATUS.importert?"er hentet":"er ikke hentet ennå"}</li>
+      <li>${ok(STATUS.ark&&!STATUS.ark.feil)} Linns ark ${!STATUS.ark?"er ikke koblet til":STATUS.ark.feil?"virker ikke: "+esc(STATUS.ark.feil):`er koblet til (${STATUS.ark.rader||0} rader, ${STATUS.ark.koblet||0} koblet til saker${STATUS.ark.tid?", lest "+clock(STATUS.ark.tid):""})`}</li>
     </ul>
+    <h3 style="margin:18px 0 6px;font-size:15px">Linns ark (Google Sheets)</h3>
+    <p class="hint">Del arket med kundeservice@cesarnoirblix.com og lim inn lenken. Siden leser arket hvert 3. minutt. Står det Ferdig i arket, blir saken Ferdig her. Står det Venter, blir den Pågår. Linns kommentar vises i saken.</p>
+    <div class="rowbtns" style="justify-content:flex-start;flex-wrap:wrap"><input id="arkUrl" placeholder="https://docs.google.com/spreadsheets/d/…" aria-label="Lenke til arket" style="flex:1;min-width:220px"><button class="btn" id="arkKoble">Koble til arket</button></div>
     <div class="rowbtns" style="justify-content:flex-start;flex-wrap:wrap">
       <button class="btn primary" id="koble" ${STATUS.google_oppsett?"":"disabled"}>${STATUS.gmail?"Koble til mailen på nytt":"Koble til kundeservice-mailen"}</button>
       ${STATUS.gmail?`<button class="btn" id="imp">Hent alle gamle saker</button>`:""}
@@ -397,6 +401,7 @@ function renderOppsett(){
   </section>`;
   $("#koble").onclick=async()=>{ try{ const r=await api({hva:"google_start"}); location.href=r.url; }catch(e){ toast(e.message); } };
   if($("#imp")) $("#imp").onclick=()=>importer(!STATUS.importert && !importInfo);
+  $("#arkKoble").onclick=async()=>{ const url=$("#arkUrl").value.trim(); if(!url)return; try{ const r=await api({hva:"ark_koble",url}); if(r.saker) setSaker(r.saker); toast(`Arket er koblet til: ${r.koblet} saker funnet, ${r.endret} fikk ny status`); STATUS=await api({hva:"status"}); renderOppsett(); }catch(e){ toast(e.message); } };
   $("#loggut").onclick=()=>{TOK=null;try{localStorage.removeItem("cnbks_tok")}catch(e){};render();};
 }
 
@@ -468,6 +473,8 @@ function renderCase(){
        <div class="actions"><a class="btn small" href="${SHOP_ADMIN+o.id}" target="_blank" rel="noopener">Åpne i Shopify</a><button class="btn small" id="kode30">Lag 30 %-kode</button></div>
      </details>`:`<div class="orderline"><span class="hint">${c.ordre&&c.ordre.feil?"Shopify: "+esc(c.ordre.feil):"Fant ingen ordre på "+esc(c.epost)+"."}</span>
        <div class="actions"><input id="ordrenr" placeholder="Ordrenummer, f.eks. 1482" aria-label="Ordrenummer"><button class="btn small" id="finnOrdre">Finn ordre</button><button class="btn small" id="kode30">Lag 30 %-kode</button></div></div>`}
+     ${c.ark?`<details class="orderline arkboks"><summary><span><b>Linns ark</b> · ${esc(c.ark.status||"ingen status")}</span><span class="items1">${esc([c.ark.type,c.ark.produkt,c.ark.aarsak].filter(Boolean).join(" · "))}</span></summary>
+       <dl class="order">${[["Rad",c.ark.rad],["Mottatt",c.ark.dato],["Løsning",c.ark.losning],["Returpakke",c.ark.returpakke],["Sist fulgt opp",c.ark.fulgtOpp],["Kommentar",c.ark.kommentar],["Kundeservice",c.ark.kundeservice],["CNB",c.ark.cnb]].filter(x=>x[1]).map(([k,v])=>`<dt>${k}</dt><dd>${esc(String(v))}</dd>`).join("")}</dl></details>`:""}
      <div class="thread">
        ${c.meldinger.map(m=>`<div class="mail ${m.fra==="oss"?"ours":""}"><div class="from"><b>${m.fra==="oss"?"CNB":esc(m.navn)}</b><span>${clock(m.tid)}</span></div><p>${esc(m.tekst)||"<i>(tom mail eller bare vedlegg)</i>"}</p></div>`).join("")}
        ${(c.notater||[]).map(n=>`<div class="note">${esc(n)}</div>`).join("")}

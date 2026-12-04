@@ -36,11 +36,12 @@ async function setKv(k: string, v: string) {
 const getJson = async (k: string, d: any) => { try { return JSON.parse((await getKv(k)) || "null") ?? d; } catch { return d; } };
 
 // ---------- typer saker ----------
+type ArkRad = { rad: number; dato: string; type: string; ordre: string; produkt: string; aarsak: string; status: string; losning: string; fulgtOpp: string; returpakke: string; kommentar: string; kundeservice: string; cnb: string };
 type Melding = { id: string; fra: "kunde" | "oss"; navn: string; tid: number; tekst: string; msgId?: string };
 type Sak = {
   id: string; kunde: string; epost: string; emne: string; type: string; status: "ny" | "pågår" | "ferdig";
   meldinger: Melding[]; notater: string[]; utkast: string; mal: string; aarsak: string | null;
-  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean; skjult?: boolean; sjekket?: number;
+  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean; skjult?: boolean; sjekket?: number; endret?: number; ark?: ArkRad; arkStatus?: string;
 };
 const SIGNATUR = "Med vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com";
 const LOGO = "https://cesarnoirblix.com/cdn/shop/files/CNB_Logo_Sort_12e3ecc7-9f11-482f-b829-18d1738523c6.jpg?v=1787760087&width=160";
@@ -284,7 +285,24 @@ function kontaktskjemaNavn(sak: Sak) {
   const m = t.match(/(?:^|\n)\s*(?:Name|Navn):?\s*\n?\s*([^\n]{2,60})/i);
   if (m && !/^(Email|E-post|Phone|Telefon):?$/i.test(m[1].trim())) sak.kunde = m[1].trim();
 }
-async function lagre(saker: Record<string, Sak>) {
+// Henting og import tar ofte 30+ sekunder. Leser vi saker ved start og skriver alt tilbake etterpå,
+// forsvinner det Linn gjorde i mellomtiden. Derfor: les på nytt rett før lagring, og behold Linns
+// versjon av saker hun har endret etter at kjøringen startet (nye meldinger fra mailen tas med).
+async function lagre(saker: Record<string, Sak>, start = 0) {
+  if (start) {
+    const fersk: Record<string, Sak> = await getJson("ks_saker", {});
+    for (const [id, f] of Object.entries(fersk)) {
+      const v = saker[id];
+      if (!v) { saker[id] = f; continue; }
+      if ((f.endret || 0) > start) {
+        const kjente = new Set(f.meldinger.map((m) => m.id));
+        const nye = v.meldinger.filter((m) => !kjente.has(m.id));
+        if (nye.length) { f.meldinger = [...f.meldinger, ...nye].sort((a, b) => a.tid - b.tid); f.oppdatert = Math.max(f.oppdatert, v.oppdatert); }
+        if (!f.forsteSvar && v.forsteSvar) f.forsteSvar = v.forsteSvar;
+        saker[id] = f;
+      }
+    }
+  }
   Object.values(saker).forEach(kontaktskjemaNavn);
   // Ny signatur (Linn, 3. des): bytt ut den gamle i utkast som allerede er laget.
   Object.values(saker).forEach((sak) => { if (sak.utkast) sak.utkast = sak.utkast.replace(/Hilsen Linn\s*\n\s*CNB kundeservice\s*$/i, SIGNATUR); });
@@ -298,6 +316,74 @@ async function lagre(saker: Record<string, Sak>) {
   await setKv("ks_saker", JSON.stringify(Object.fromEntries(alle.map((s) => [s.id, s]))));
   return alle;
 }
+// Lagre én sak: les resten på nytt rett før skriving, så vi ikke overskriver andre endringer.
+async function lagreEn(sak: Sak) {
+  sak.endret = Date.now();
+  const fersk: Record<string, Sak> = await getJson("ks_saker", {});
+  const f = fersk[sak.id];
+  if (f) { const kjente = new Set(sak.meldinger.map((m) => m.id)); const nye = f.meldinger.filter((m) => !kjente.has(m.id)); if (nye.length) sak.meldinger = [...sak.meldinger, ...nye].sort((a, b) => a.tid - b.tid); }
+  fersk[sak.id] = sak;
+  await setKv("ks_saker", JSON.stringify(fersk));
+}
+// ---------- Linns ark (Google Sheets) ----------
+// Linn fører saker i arket «Kunder». Siden leser det og kobler hver rad til saken med samme e-post
+// (eller ordrenummer). Status i arket styrer status på siden, men bare når Linn har endret den i arket,
+// så en kunde som skriver igjen etter «Ferdig» fortsatt dukker opp som ny.
+const arkTilStatus = (s: string): Sak["status"] | null => {
+  const x = s.trim().toLowerCase();
+  if (!x) return null;
+  if (x.startsWith("ferdig") || x.startsWith("avvist")) return "ferdig";
+  if (x.startsWith("venter") || x.startsWith("pågår")) return "pågår";
+  if (x === "ny") return "ny";
+  return null;
+};
+const kunTall = (x: string) => (String(x || "").match(/\d{3,6}/) || [""])[0];
+function arkDato(x: string) {
+  const m = String(x || "").match(/(\d{1,2})\.(\d{1,2})\.(\d{2,4})/);
+  if (!m) return 0;
+  const aar = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+  return new Date(aar, Number(m[2]) - 1, Number(m[1])).getTime();
+}
+async function lesArk(): Promise<{ rader: (ArkRad & { epost: string })[] }> {
+  const a = await getJson("ks_ark", null);
+  if (!a?.id) throw new Error("Arket er ikke koblet til");
+  const t = await googleToken();
+  const r = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${a.id}/values/${encodeURIComponent((a.fane || "KUNDER") + "!A1:R2000")}?valueRenderOption=FORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`, { headers: { authorization: "Bearer " + t } });
+  const j = await r.json();
+  if (!r.ok) throw new Error("Google-arket: " + (j.error?.status === "PERMISSION_DENIED" ? "kundeservice@ har ikke tilgang. Del arket med kundeservice@cesarnoirblix.com, og koble til mailen på nytt hvis det står her fortsatt." : j.error?.message || r.status));
+  const rader: (ArkRad & { epost: string })[] = [];
+  (j.values || []).forEach((v: string[], i: number) => {
+    const c = (n: number) => String(v[n] ?? "").trim();
+    if (i === 0 || !c(5).includes("@") && !kunTall(c(2))) return; // overskrift, seksjonslinjer og tomme rader
+    rader.push({ rad: i + 1, dato: c(0), type: c(1), ordre: c(2), epost: c(5).toLowerCase(), produkt: c(8), aarsak: c(9), status: c(10), losning: c(11), fulgtOpp: c(12), returpakke: c(13), kommentar: c(14), kundeservice: c(15), cnb: c(16) });
+  });
+  return { rader };
+}
+// Kobler arket til sakene. Returnerer hvor mange som fikk ny status.
+async function synkArk(saker: Record<string, Sak>) {
+  const { rader } = await lesArk();
+  let endret = 0, koblet = 0;
+  for (const sak of Object.values(saker)) {
+    const nr = kunTall(sak.ordre?.nr || "");
+    const treff = rader.filter((r) => (r.epost && r.epost === (sak.epost || "").toLowerCase()) || (nr && kunTall(r.ordre) === nr));
+    if (!treff.length) continue;
+    // Flere rader på samme kunde: ta raden med dato nærmest saken.
+    const rad = treff.sort((a, b) => Math.abs((arkDato(a.dato) || 0) - sak.opprettet) - Math.abs((arkDato(b.dato) || 0) - sak.opprettet))[0];
+    const { epost: _e, ...uten } = rad;
+    sak.ark = uten; koblet++;
+    const ny = arkTilStatus(rad.status);
+    // En gammel rad skal ikke lukke en ny sak fra samme kunde måneder senere.
+    const naer = !arkDato(rad.dato) || Math.abs(arkDato(rad.dato) - sak.opprettet) < 30 * 864e5;
+    if (ny && naer && rad.status !== sak.arkStatus) {
+      if (sak.status !== ny) { sak.status = ny; if (ny === "ferdig") sak.utkast = ""; endret++; }
+      sak.arkStatus = rad.status;
+    }
+  }
+  await setKv("ks_ark_sist", JSON.stringify({ tid: Date.now(), rader: rader.length, koblet, endret }));
+  return { rader: rader.length, koblet, endret };
+}
+const arkId = (x: string) => (String(x).match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/) || String(x).match(/^([a-zA-Z0-9_-]{30,})$/) || [])[1] || "";
+
 const grunnSok = (g: any) => `${g.filter || ""} -in:spam -in:trash -in:chats -in:drafts`.trim();
 
 // Linn kan ha svart i en ny mail i stedet for å svare i samme tråd (vanlig for mailer fra kontaktskjemaet).
@@ -316,16 +402,18 @@ async function svartIEgenTraad(sak: Sak) {
   return true;
 }
 async function sjekkSvar(maks: number) {
+  const t0 = Date.now();
   const saker: Record<string, Sak> = await getJson("ks_saker", {});
   const aapne = Object.values(saker).filter((x) => x.status !== "ferdig" && !x.skjult && !x.forsteSvar && (!x.sjekket || Date.now() - x.sjekket > 12 * 36e5)).slice(0, maks);
   let funnet = 0;
   for (const sak of aapne) { try { if (await svartIEgenTraad(sak)) funnet++; } catch { /* prøv igjen neste gang */ } }
-  const alle = await lagre(saker);
+  const alle = await lagre(saker, t0);
   return { sjekket: aapne.length, funnet, saker: alle };
 }
 
 // Nye og oppdaterte mailer siste 7 dager (også arkiverte og svar vi har sendt).
 async function hent() {
+  const t0 = Date.now();
   const saker: Record<string, Sak> = await getJson("ks_saker", {});
   const g = await getJson("ks_google", {});
   const min = (g.epost || ADRESSE).toLowerCase();
@@ -336,13 +424,15 @@ async function hent() {
   for (const sak of Object.values(saker).filter((x) => x.status !== "ferdig" && !x.skjult && !x.forsteSvar && (!x.sjekket || Date.now() - x.sjekket > 12 * 36e5)).slice(0, 5)) {
     try { await svartIEgenTraad(sak); } catch { /* prøv igjen neste gang */ }
   }
-  const alle = await lagre(saker);
+  try { if ((await getJson("ks_ark", null))?.id) await synkArk(saker); } catch (e) { await setKv("ks_ark_sist", JSON.stringify({ tid: Date.now(), feil: String((e as Error).message) })); }
+  const alle = await lagre(saker, t0);
   await setKv("ks_sist", String(Date.now()));
   return { nye: ctx.nye, saker: alle };
 }
 
 // Henter ALLE gamle saker, 25 tråder per kall. Siden kaller igjen til «ferdig» er true.
 async function importer(start: boolean) {
+  const t0 = Date.now();
   const saker: Record<string, Sak> = await getJson("ks_saker", {});
   const g = await getJson("ks_google", {});
   const min = (g.epost || ADRESSE).toLowerCase();
@@ -353,7 +443,7 @@ async function importer(start: boolean) {
   for (const t of list.threads || []) await behandle(t, saker, min, ctx, true);
   const ny = { side: list.nextPageToken || "", antall: st.antall + (list.threads || []).length, ferdig: !list.nextPageToken, anslag: list.resultSizeEstimate };
   await setKv("ks_import", JSON.stringify(ny));
-  const alle = await lagre(saker);
+  const alle = await lagre(saker, t0);
   return { ...ny, saker: alle };
 }
 
@@ -414,14 +504,23 @@ Deno.serve(async (req) => {
       const g = await getJson("ks_google", null);
       let shop = false; try { await shopToken(); shop = true; } catch { /* ikke koblet */ }
       const imp = await getJson("ks_import", null);
-      return json({ importert: !!imp?.ferdig, gmail: g?.refresh ? g.epost : null, shopify: shop, ai: !!Deno.env.get("ANTHROPIC_API_KEY"), google_oppsett: !!Deno.env.get("GOOGLE_CLIENT_ID"), sist: Number(await getKv("ks_sist")) || null });
+      return json({ importert: !!imp?.ferdig, gmail: g?.refresh ? g.epost : null, shopify: shop, ai: !!Deno.env.get("ANTHROPIC_API_KEY"), google_oppsett: !!Deno.env.get("GOOGLE_CLIENT_ID"), sist: Number(await getKv("ks_sist")) || null, ark: (await getJson("ks_ark", null))?.id ? await getJson("ks_ark_sist", {}) : null });
+    }
+    if (hva === "ark_koble") {
+      const id = arkId(String(b.url || ""));
+      if (!id) return json({ feil: "Lim inn lenken til Google-arket (docs.google.com/spreadsheets/…)" }, 400);
+      await setKv("ks_ark", JSON.stringify({ id, fane: String(b.fane || "KUNDER") }));
+      const t0 = Date.now();
+      const saker: Record<string, Sak> = await getJson("ks_saker", {});
+      try { const r = await synkArk(saker); const alle = await lagre(saker, t0); return json({ ...r, saker: alle }); }
+      catch (e) { return json({ feil: String((e as Error).message) }, 400); }
     }
     if (hva === "google_start") {
       if (!Deno.env.get("GOOGLE_CLIENT_ID")) return json({ feil: "GOOGLE_CLIENT_ID mangler i Supabase." }, 400);
       const state = crypto.randomUUID();
       await setKv("ks_oauth_state", state);
       const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-      u.search = new URLSearchParams({ client_id: Deno.env.get("GOOGLE_CLIENT_ID")!, redirect_uri: SELF, response_type: "code", scope: "https://www.googleapis.com/auth/gmail.modify", access_type: "offline", prompt: "consent", login_hint: ADRESSE, state }).toString();
+      u.search = new URLSearchParams({ client_id: Deno.env.get("GOOGLE_CLIENT_ID")!, redirect_uri: SELF, response_type: "code", scope: "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/spreadsheets.readonly", access_type: "offline", prompt: "consent", login_hint: ADRESSE, state }).toString();
       return json({ url: u.toString() });
     }
     if (hva === "saker") {
@@ -465,14 +564,13 @@ Deno.serve(async (req) => {
       if (feil.length) return json({ feil: "Shopify: " + feil.map((x: any) => x.message).join(", ") }, 400);
       sak.notater.push(`Rabattkode ${kode} (30 %, ett kjøp, 90 dager) laget`);
       sak.utkast = (sak.utkast || "").replace(/\{rabattkode\}|\[rabattkode\]/g, kode);
-      saker[sak.id] = sak; await setKv("ks_saker", JSON.stringify(saker));
+      await lagreEn(sak);
       return json({ sak, kode });
     } else if (hva === "nytt_utkast") {
       const v: any = await vurder(sak);
       sak.utkast = v.utkast; sak.mal = v.mal; sak.type = v.type;
     } else return json({ feil: "Ukjent handling" }, 400);
-    saker[sak.id] = sak;
-    await setKv("ks_saker", JSON.stringify(saker));
+    await lagreEn(sak);
     return json({ sak });
   } catch (e) {
     return json({ feil: String((e as Error).message || e) }, 500);
