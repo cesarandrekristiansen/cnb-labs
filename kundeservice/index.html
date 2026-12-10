@@ -211,6 +211,13 @@ header.top .wrap{padding-block:16px}
 .lbl{font-size:12.5px;color:var(--muted)}
 #draft{min-height:200px;border-radius:12px;padding:12px 14px}
 .composer textarea{border-radius:12px}
+.aichat{display:flex;flex-direction:column;gap:6px;background:var(--surface2);border-radius:12px;padding:10px}
+.aimsg{font-size:12.5px;color:var(--muted)}
+.aiquick{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--fg)}
+.aiform{display:flex;gap:8px}
+.aiform input{flex:1;min-width:0}
+#draft.laster{opacity:.6}
 .rowbtns{display:flex;align-items:center;gap:8px}
 .btn{border-radius:10px}
 #noteBox{display:flex;flex-direction:column;gap:8px;margin-top:6px}
@@ -453,6 +460,16 @@ function fyll(tekst,c){const o=c.ordre&&!c.ordre.feil?c.ordre:null;const pre=o&&
     vare:it?it.navn+" i str. "+it.str:"[vare]",leveringstid:pre&&(pre.str.match(/(\d+\s*[–-]\s*\d+\s*uker)/)||[])[1]||"[leveringstid]",rabattkode:"{rabattkode}"};
   return tekst.replace(/\{(\w+)\}/g,(a,k)=>v[k]!==undefined?v[k]:"["+k+"]");}
 let lagreTimer=null;
+// Saker der kunden skrev sist og det ikke finnes noe utkast: lag et med en gang Linn åpner saken.
+const lagerUtkast = c => STATUS.ai && !c.utkast && c.status!=="ferdig" && !c.ikkeSvar && c.meldinger.length && c.meldinger[c.meldinger.length-1].fra==="kunde";
+const underArbeid = new Set();
+async function autoUtkast(c){
+  if(underArbeid.has(c.id)) return; underArbeid.add(c.id);
+  try{ const r=await api({hva:"nytt_utkast",id:c.id}); const naa=SAKER.find(x=>x.id===c.id);
+    if(naa && !naa.utkast){ upsert(r.sak); if(openId===c.id) renderCase(); } }
+  catch(e){ if(openId===c.id) toast("Fikk ikke laget forslag: "+e.message); }
+  finally{ underArbeid.delete(c.id); }
+}
 function renderCase(){
   const c=SAKER.find(x=>x.id===openId); if(!c) return;
   let ov=$("#ov"); if(!ov){ov=document.createElement("div");ov.id="ov";ov.className="overlay";document.body.appendChild(ov);document.body.style.overflow="hidden";}
@@ -482,7 +499,12 @@ function renderCase(){
      <div class="composer">
        <div class="rowbtns"><label for="draft" class="lbl">${c.utkast?"Forslag til svar · les over før du sender":"Svar"}</label><span class="spacer"></span>
          <label for="tplSel" class="sr">Velg mal</label><select id="tplSel" class="tplsel"><option value="">${c.utkast?"Bytt mal…":"Velg mal…"}</option>${groups.map(g=>`<optgroup label="${esc(g)}">${MALER.filter(m=>m.gruppe===g).map(m=>`<option value="${m.id}" ${c.mal===m.id?"selected":""}>${esc(m.tittel)}</option>`).join("")}</optgroup>`).join("")}</select></div>
-       <textarea id="draft">${esc(c.utkast||"")}</textarea>
+       <textarea id="draft" ${lagerUtkast(c)?'placeholder="Skriver et forslag til svar … (tar 10–20 sekunder)"':""}>${esc(c.utkast||"")}</textarea>
+       ${STATUS.ai?`<div class="aichat">
+         ${(c.chat||[]).slice(-4).map(m=>`<div class="aimsg">Du ba om: ${esc(m.tekst)}</div>`).join("")}
+         <div class="aiquick">${["Kortere","Mer vennlig","Mer formell","På engelsk"].map(t=>`<button class="chip" data-q="${t}">${t}</button>`).join("")}</div>
+         <form id="aiForm" class="aiform"><label for="aiIn" class="sr">Be om endring i svaret</label><input id="aiIn" autocomplete="off" placeholder="Be om en endring, f.eks. «gjør den kortere» eller «si at ny str sendes fredag»"><button class="btn" id="aiBtn">Endre</button></form>
+       </div>`:""}
        <div class="rowbtns"><button class="link" id="noteToggle">+ Internt notat</button>${STATUS.ai?`<button class="link" id="nyttUtkast">Skriv nytt forslag</button>`:""}<span class="spacer"></span>
          <button class="btn" id="sendKeep">Send</button><button class="btn primary" id="sendDone">Send og ferdig</button></div>
        <div id="noteBox" hidden><label for="noteIn" class="lbl">Internt notat (kunden ser det ikke)</label><textarea id="noteIn" rows="3" placeholder="F.eks. venter på svar fra lager"></textarea>
@@ -508,6 +530,13 @@ function renderCase(){
   $("#sendDone").onclick=()=>send(true);
   $("#noteToggle").onclick=()=>{const b=$("#noteBox");b.hidden=!b.hidden;if(!b.hidden)$("#noteIn").focus();};
   $("#addNote").onclick=async()=>{const t=$("#noteIn").value.trim(); if(!t)return; try{ const r=await api({hva:"oppdater",id:c.id,notat:t+" (Linn)",status:c.status==="ny"?"pågår":undefined}); upsert(r.sak); renderCase(); toast("Notat lagret"); }catch(e){toast(e.message);} };
+  if(lagerUtkast(c)){ $("#draft").classList.add("laster"); autoUtkast(c); }
+  const endre=async instruks=>{ instruks=instruks.trim(); if(!instruks)return; const d=$("#draft"), b=$("#aiBtn");
+    clearTimeout(lagreTimer); d.classList.add("laster"); d.readOnly=true; b.disabled=true; b.textContent="Endrer …";
+    try{ const r=await api({hva:"juster",id:c.id,utkast:d.value,instruks}); upsert(r.sak); renderCase(); }
+    catch(e){ toast(e.message); d.classList.remove("laster"); d.readOnly=false; b.disabled=false; b.textContent="Endre"; } };
+  if($("#aiForm")){ $("#aiForm").onsubmit=e=>{e.preventDefault(); endre($("#aiIn").value);};
+    ov.querySelectorAll(".chip").forEach(x=>x.onclick=()=>endre(x.dataset.q==="På engelsk"?"Skriv svaret på engelsk":x.dataset.q)); }
   if($("#nyttUtkast")) $("#nyttUtkast").onclick=async e=>{e.target.textContent="Skriver …"; try{ const r=await api({hva:"nytt_utkast",id:c.id}); upsert(r.sak); renderCase(); }catch(err){ toast(err.message); e.target.textContent="Skriv nytt forslag"; } };
   $("#kode30").onclick=async e=>{ e.target.disabled=true; e.target.textContent="Lager kode …";
     try{ await api({hva:"oppdater",id:c.id,utkast:$("#draft").value}); const r=await api({hva:"rabattkode",id:c.id}); upsert(r.sak); renderCase(); toast("Kode laget: "+r.kode); }
