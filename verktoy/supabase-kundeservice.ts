@@ -41,7 +41,7 @@ type Melding = { id: string; fra: "kunde" | "oss"; navn: string; tid: number; te
 type Sak = {
   id: string; kunde: string; epost: string; emne: string; type: string; status: "ny" | "pågår" | "ferdig";
   meldinger: Melding[]; notater: string[]; utkast: string; mal: string; aarsak: string | null;
-  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean; skjult?: boolean; sjekket?: number; endret?: number; ark?: ArkRad; arkStatus?: string;
+  ordre: any; historyId: string; opprettet: number; oppdatert: number; forsteSvar: number | null; ikkeSvar?: boolean; skjult?: boolean; sjekket?: number; endret?: number; ark?: ArkRad; arkStatus?: string; chat?: { fra: "linn" | "ai"; tekst: string; tid: number }[];
 };
 const SIGNATUR = "Med vennlig hilsen/ Best regards,\n\nCesar Noir Blix\nKundeservice\nkundeservice@cesarnoirblix.com";
 const LOGO = "https://cesarnoirblix.com/cdn/shop/files/CNB_Logo_Sort_12e3ecc7-9f11-482f-b829-18d1738523c6.jpg?v=1787760087&width=160";
@@ -190,6 +190,48 @@ function fyll(tekst: string, sak: Sak) {
   };
   return tekst.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? `[${k}]`);
 }
+// Linns egen skrivestil: de siste svarene hun har sendt fra siden eller Gmail. Lagres i «ks_stil» ved hver henting.
+function lagStil(saker: Record<string, Sak>) {
+  const svar = Object.values(saker).flatMap((x) => x.meldinger.filter((m) => m.fra === "oss" && m.tekst.length > 80 && m.tekst.length < 1500))
+    .sort((a, b) => b.tid - a.tid).slice(0, 8).map((m) => m.tekst.trim());
+  return svar;
+}
+async function stilTekst() {
+  const svar: string[] = await getJson("ks_stil", []);
+  if (!svar.length) return "";
+  return `\nSkriv som Linn. Slik skriver hun til kunder (ekte svar hun har sendt, eldre saker). Etterlign tonen, lengden, hilsenen og ordvalget hennes, ikke innholdet:\n${svar.map((t, i) => `--- Eksempel ${i + 1}:\n${t}`).join("\n")}\n`;
+}
+async function ai(prompt: string, maks = 2000) {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) throw new Error("AI er ikke slått på");
+  const r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST", headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: JSON.stringify({ model: MODELL, max_tokens: maks, messages: [{ role: "user", content: prompt }] }) }).then((x) => x.json());
+  if (r.error) throw new Error("AI: " + (r.error.message || r.error.type));
+  return (r.content || []).map((c: any) => c.text || "").join("");
+}
+const traadTekst = (sak: Sak) => sak.meldinger.map((x) => `--- ${x.fra === "kunde" ? "KUNDE" : "CNB"} (${new Date(x.tid).toISOString().slice(0, 16)}):\n${x.tekst}`).join("\n");
+const arkTekst = (sak: Sak) => sak.ark ? `\nLinns egne notater om saken (fra arket hennes): ${JSON.stringify(sak.ark)}\n` : "";
+
+// Linn ber om en endring i utkastet («kortere», «mer vennlig», «si at vi sender ny str»). Returnerer nytt utkast.
+async function juster(sak: Sak, utkast: string, instruks: string) {
+  const tidligere = (sak.chat || []).slice(-6).map((c) => `${c.fra === "linn" ? "Linn" : "Du"}: ${c.tekst}`).join("\n");
+  const prompt = `Du hjelper Linn i kundeservice hos klesmerket CNB med å skrive svar til en kunde. Linn sender selv.
+${VILKAR}
+${await stilTekst()}
+Ordre fra Shopify: ${JSON.stringify(sak.ordre || "fant ingen ordre på e-posten")}
+${arkTekst(sak)}
+Mailtråd (eldst først):
+${traadTekst(sak)}
+
+Nåværende utkast:
+${utkast}
+${tidligere ? `\nTidligere ønsker fra Linn i denne saken:\n${tidligere}\n` : ""}
+Linn ber om: ${instruks}
+
+Skriv utkastet på nytt slik Linn ber om. Behold det som var riktig. Samme språk som kunden skrev på, med mindre Linn ber om noe annet. Du-form, ikke tankestrek, ikke lov noe som ikke står i faktaene, det du ikke vet skriver du i [klammer]. Avslutt med nøyaktig denne signaturen: «${SIGNATUR.replace(/\n/g, "\\n")}».
+Svar KUN med selve mailteksten, ingen forklaring.`;
+  return (await ai(prompt)).trim().replace(/^```\w*\n?|```$/g, "").trim();
+}
+
 async function vurder(sak: Sak) {
   const m = await maler();
   const siste = [...sak.meldinger].reverse().find((x) => x.fra === "kunde");
@@ -199,7 +241,7 @@ async function vurder(sak: Sak) {
     const mal = m.maler.find((x: any) => ({ retur: "retur", bytte: "bytte", pakke: sak.ordre?.sporing?.length ? "sendt" : "ikkesendt", skadet: "skadet", rabatt: "rabatt", bestilling: "endre", foer_kjop: "storrelse" } as any)[regel.type] === x.id);
     return { ...regel, mal: mal?.id || "", utkast: regel.trenger_svar && mal ? fyll(mal.tekst, sak) : "" };
   }
-  const prompt = `Du hjelper Linn i kundeservice hos klesmerket CNB. Les mailtråden og ordren, sorter saken og skriv et svarutkast på norsk som Linn kan sende etter å ha lest over.
+  const prompt = `Du hjelper Linn i kundeservice hos klesmerket CNB. Les mailtråden og ordren, sorter saken og skriv et svarutkast som Linn kan sende etter å ha lest over.
 ${VILKAR}
 
 Svarmaler (bruk den som passer best som utgangspunkt, tilpass til det kunden faktisk spør om):
@@ -207,10 +249,11 @@ ${m.maler.map((x: any) => `[${x.id}] ${x.tittel}\n${x.tekst}`).join("\n\n")}
 
 Ordre fra Shopify: ${JSON.stringify(sak.ordre || "fant ingen ordre på e-posten")}
 
+${arkTekst(sak)}${await stilTekst()}
 Mailtråd (eldst først):
-${sak.meldinger.map((x) => `--- ${x.fra === "kunde" ? "KUNDE" : "CNB"} (${new Date(x.tid).toISOString().slice(0, 16)}):\n${x.tekst}`).join("\n")}
+${traadTekst(sak)}
 
-Regler for utkastet: kort, vennlig og konkret, du-form, ikke tankestrek, avslutt med nøyaktig denne signaturen: «${SIGNATUR.replace(/\n/g, "\\n")}». Fyll inn navn, ordrenummer og sporing fra ordren. Det du ikke vet, skriver du i [klammer] så Linn fyller inn. La {rabattkode} stå som den er. Ikke lov noe som ikke står i faktaene.
+Regler for utkastet: svar på akkurat det kunden spør om og det dere har snakket om tidligere i tråden. Skriv på samme språk som kunden (norsk, svensk, dansk eller engelsk). Kort, vennlig og konkret, du-form, ikke tankestrek, avslutt med nøyaktig denne signaturen: «${SIGNATUR.replace(/\n/g, "\\n")}». Fyll inn navn, ordrenummer og sporing fra ordren. Det du ikke vet, skriver du i [klammer] så Linn fyller inn. La {rabattkode} stå som den er. Ikke lov noe som ikke står i faktaene.
 Typer: ${TYPER.join(", ")}. trenger_svar=false hvis kunden bare sier takk/ok, eller det er reklame/spam/automatisk mail.
 aarsak (bare for retur/bytte): for_liten, for_stor, skadet, ombestemt, annet, ellers null.
 Svar KUN med JSON: {"type":"...","trenger_svar":true,"aarsak":null,"mal":"mal-id eller tom","emne":"kort emne på norsk, maks 6 ord","utkast":"..."}`;
@@ -424,6 +467,13 @@ async function hent() {
   for (const sak of Object.values(saker).filter((x) => x.status !== "ferdig" && !x.skjult && !x.forsteSvar && (!x.sjekket || Date.now() - x.sjekket > 12 * 36e5)).slice(0, 5)) {
     try { await svartIEgenTraad(sak); } catch { /* prøv igjen neste gang */ }
   }
+  // Ferdig utkast på alle åpne saker der kunden skrev sist, så Linn slipper å vente når hun åpner dem.
+  try { await setKv("ks_stil", JSON.stringify(lagStil(saker))); } catch { /* ikke viktig */ }
+  if (Deno.env.get("ANTHROPIC_API_KEY")) {
+    const mangler = Object.values(saker).filter((x) => x.status !== "ferdig" && !x.skjult && !x.ikkeSvar && !x.utkast && x.meldinger.length && x.meldinger[x.meldinger.length - 1].fra === "kunde")
+      .sort((a, b) => b.oppdatert - a.oppdatert).slice(0, Math.max(0, 4 - ctx.vurdert));
+    for (const sak of mangler) { try { const v: any = await vurder(sak); if (v.utkast) { sak.utkast = v.utkast; sak.mal = v.mal; } } catch { /* neste gang */ } }
+  }
   try { if ((await getJson("ks_ark", null))?.id) await synkArk(saker); } catch (e) { await setKv("ks_ark_sist", JSON.stringify({ tid: Date.now(), feil: String((e as Error).message) })); }
   const alle = await lagre(saker, t0);
   await setKv("ks_sist", String(Date.now()));
@@ -549,7 +599,7 @@ Deno.serve(async (req) => {
       const id = await send(sak, tekst);
       sak.meldinger.push({ id, fra: "oss", navn: "Linn", tid: Date.now(), tekst });
       sak.forsteSvar = sak.forsteSvar || Date.now();
-      sak.utkast = ""; sak.status = b.ferdig ? "ferdig" : "pågår"; sak.oppdatert = Date.now();
+      sak.utkast = ""; sak.chat = []; sak.status = b.ferdig ? "ferdig" : "pågår"; sak.oppdatert = Date.now();
     } else if (hva === "ordre") {
       sak.ordre = await ordreFor(String(b.epost || sak.epost), String(b.nr || ""));
     } else if (hva === "rabattkode") {
@@ -566,6 +616,13 @@ Deno.serve(async (req) => {
       sak.utkast = (sak.utkast || "").replace(/\{rabattkode\}|\[rabattkode\]/g, kode);
       await lagreEn(sak);
       return json({ sak, kode });
+    } else if (hva === "juster") {
+      const instruks = String(b.instruks || "").trim().slice(0, 1000);
+      if (!instruks) return json({ feil: "Skriv hva som skal endres" }, 400);
+      const ny = await juster(sak, String(b.utkast ?? sak.utkast ?? ""), instruks);
+      if (!ny) return json({ feil: "Fikk ikke noe svar fra AI. Prøv igjen." }, 500);
+      sak.utkast = ny;
+      sak.chat = [...(sak.chat || []), { fra: "linn" as const, tekst: instruks, tid: Date.now() }].slice(-20);
     } else if (hva === "nytt_utkast") {
       const v: any = await vurder(sak);
       sak.utkast = v.utkast; sak.mal = v.mal; sak.type = v.type;
